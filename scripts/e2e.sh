@@ -110,11 +110,19 @@ if [[ $mode == e2e ]]; then
  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/Receipt.png
  run_flow receipt-camera
  adb reverse --remove tcp:8787
+ adb shell cmd connectivity airplane-mode enable
+ adb shell svc wifi disable
+ adb shell cmd connectivity airplane-mode > airplane.txt
+ grep -qi enabled airplane.txt
  run_flow receipt-image
+ adb shell cmd connectivity airplane-mode disable
+ adb shell svc wifi enable
  adb reverse tcp:8787 tcp:8787
  run_flow receipt-save
+ run_flow shutter
+ test -s captured.png
  NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" receipt >> ledger.txt
- for screenshot in intake camera picker masked original recognized ai-offline candidate tax corrected saved; do test -s "$screenshot.png"; done
+ for screenshot in intake camera picker masked original recognized ai-offline candidate tax corrected saved archive initial; do test -s "$screenshot.png"; done
  for screenshot in ledger keyboard manual queued synced prices shared-list refetched; do test -s "$screenshot.png"; done
  # The emulator was booted with adb root. Inspect only the synthetic DB header.
  adb exec-out "head -c 16 /data/data/$app/files/SQLite/*.db" | node -e '

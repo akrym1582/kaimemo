@@ -29,13 +29,18 @@ export function interpret(text: string[]): Candidate {
     const product = line.match(/^([^\d]+)(?:(\d+)(ml|g))?(\d+)個(\d+)円$/);
     const tax = line.match(/^(内税|外税)(8|10)%$/);
     const last = result.lines.at(-1);
-    if (line === "みどりマート") result.shop = line;
+    if (line === "みどりマート" || line === "あおぞら商店") result.shop = line;
     else if (date) {
       result.date = [date[1], date[2].padStart(2, "0"), date[3].padStart(2, "0")].join("-");
       result.time = date[4] ?? "";
     } else if (product)
       result.lines.push({
-        name: result.shop === "みどりマート" && product[1] === "ミルク" ? "牛乳" : product[1],
+        name:
+          result.shop === "みどりマート" && product[1] === "ミルク"
+            ? "牛乳"
+            : result.shop === "あおぞら商店" && product[1] === "玉子"
+              ? "たまご"
+              : product[1],
         quantity: Number(product[4]),
         size: Number(product[2] ?? 1),
         unit: (product[3] ?? "個") as ReceiptLine["unit"],

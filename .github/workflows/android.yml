@@ -61,6 +61,8 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -list-avds | tee evidence/avds.txt
           grep -qx sample evidence/avds.txt
           config="$ANDROID_AVD_HOME/sample.avd/config.ini"
+          sed -i '/^hw.camera.back *=/d' "$config"
+          echo 'hw.camera.back=emulated' >> "$config"
           sed -i '/^hw.lcd.\(height\|width\|density\) *=/d' "$config"
           printf 'hw.lcd.height=2336\nhw.lcd.width=1080\nhw.lcd.density=443\n' >> "$config"
       - run: bash scripts/build.sh e2e

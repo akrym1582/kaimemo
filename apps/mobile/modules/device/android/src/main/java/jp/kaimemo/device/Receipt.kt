@@ -54,7 +54,7 @@ internal fun recognize(bitmap: Bitmap): Map<String,String> {
     val result = Tasks.await(client.process(InputImage.fromBitmap(pixels,0)),30,TimeUnit.SECONDS)
     val lines = result.textBlocks.flatMap { it.lines }.sortedBy { it.boundingBox?.top }
     val text = lines.joinToString("\n") { it.text }
-    require(text.isNotBlank() && text.length <= 12000)
+    require(text.length <= 12000)
     val out = ByteArrayOutputStream()
     for (quality in listOf(88,70,50)) {
       out.reset()

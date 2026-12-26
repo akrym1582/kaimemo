@@ -44,4 +44,14 @@ appId: jp.kaimemo.e2e
 - scrollUntilVisible:
     element: ".*TestShop.*"
 - takeScreenshot: saved
+- scrollUntilVisible:
+    element: 原本・初回候補を見る
+- tapOn: 原本・初回候補を見る
+- scrollUntilVisible:
+    element: OCR 原文
+- takeScreenshot: archive
+- scrollUntilVisible:
+    element: 端末の原本と候補を削除
+- assertVisible: "初回候補.*"
+- takeScreenshot: initial
 - stopApp

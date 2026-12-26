@@ -3,6 +3,7 @@ import { overlay } from "../../packages/domain/index.ts";
 
 export type Book = {
   scan?: Scan;
+  originals?: Scan[];
   awaiting?: boolean;
   rows: Row[];
   queue: Operation[];

@@ -22,6 +22,7 @@ const device = requireNativeModule<{
   scanPhoto(photo: unknown): Promise<Pixels>;
 }>("KaimemoDevice");
 type Props = {
+  existing?: Row;
   family: string | null;
   rows: Row[];
   scan?: Scan;
@@ -45,6 +46,7 @@ const blank: ReceiptLine = {
 };
 export function Receipt({
   family,
+  existing,
   scan,
   manual,
   persist,
@@ -62,11 +64,20 @@ export function Receipt({
   const row = { flexDirection: "row", gap: 8, flexWrap: "wrap", alignItems: "center" } as const;
   const [permission, request] = useCameraPermissions();
   const [camera, setCamera] = useState(false);
+  const [ready, setReady] = useState(false);
   const cameraView = useRef<CameraView>(null);
   const [busy, status] = useState("");
   const [error, warn] = useState("");
+  const [turn, rotate] = useState(0);
+  const [source, correct] = useState<string>();
   const [zoom, expand] = useState(false);
-  const [edit, set] = useState(scan?.review);
+  const saved =
+    existing?.value.kind === "purchase" && existing.value.receipt ? existing.value : undefined;
+  const [edit, set] = useState<Candidate | undefined>(() =>
+    saved?.receipt
+      ? { ...saved.receipt, shop: saved.shop, date: saved.date, confidence: "要確認" }
+      : scan?.review,
+  );
   const mounted = useRef(true);
   const locked = useRef(false);
   const path = `/families/${family}/receipts`;
@@ -115,6 +126,7 @@ export function Receipt({
   }
   function showCamera() {
     void guard("カメラを準備中", async () => {
+      setReady(false);
       if (permission?.granted || (await request()).granted) setCamera(true);
       else warn("カメラが許可されていません。画像選択や手入力も使えます。");
     });
@@ -127,7 +139,7 @@ export function Receipt({
     }
   });
   async function analyze(s: Scan) {
-    const text = redact(s.raw);
+    const text = redact(s.corrected ?? s.raw);
     await api(path, "POST", { job: s.job, text });
     for (let i = 0; i < 30 && mounted.current; i++) {
       await delay();
@@ -230,8 +242,9 @@ export function Receipt({
     );
   }
   const summary = edit && calculate(edit.lines);
-  const masked = scan ? redact(scan.raw) : [];
-  function finish(s: Scan, v: Candidate) {
+  const masked = scan ? redact(scan.corrected ?? scan.raw) : [];
+  function finish(s: Scan | undefined, v: Candidate) {
+    if (locked.current) return;
     const computed = calculate(v.lines);
     if (
       !computed ||
@@ -244,6 +257,7 @@ export function Receipt({
     }
     const duplicate = rows.some(
       (r) =>
+        r.id !== existing?.id &&
         r.value.kind === "purchase" &&
         r.value.date === v.date &&
         productKey(r.value.shop) === productKey(v.shop) &&
@@ -251,14 +265,14 @@ export function Receipt({
     );
     Alert.alert(
       duplicate ? "同じ購入の可能性があります" : "家族の支出に登録",
-      `${v.shop}　${computed.total}円\n確定すると端末の原画像と原文を削除します。`,
+      `${v.shop}　${computed.total}円\n${existing ? "明細と税区分を更新します。" : "原画像・原文・初回候補は端末のみ、取込から24時間・最新3件まで。家族には共有されません。"}`,
       [
         { text: "戻る" },
         {
           text: duplicate ? "別の購入として確定" : "確定する",
           onPress: () =>
             confirm(
-              s.id,
+              existing?.id ?? s?.id ?? "",
               {
                 kind: "purchase",
                 shop: v.shop,
@@ -273,7 +287,7 @@ export function Receipt({
                   yen: computed.values[i],
                 })),
               },
-              s.job,
+              s?.job ?? "",
             ),
         },
       ],
@@ -290,7 +304,7 @@ export function Receipt({
     <>
       {busy && notice(busy)}
       {error && notice(error)}
-      {!scan ? (
+      {!scan && !existing ? (
         <>
           {camera ? (
             <>
@@ -298,26 +312,30 @@ export function Receipt({
                 ref={cameraView}
                 style={{ height: 320 }}
                 facing="back"
+                onCameraReady={() => setReady(true)}
                 onMountError={() => {
                   setCamera(false);
                   warn("カメラを起動できません。画像選択をお試しください。");
                 }}
               />
-              {button(
-                "撮影する",
-                () =>
-                  guard("端末で読み取り中…", async () => {
-                    const photo = await cameraView.current?.takePictureAsync({ pictureRef: true });
-                    if (!photo) throw Error();
-                    try {
-                      await accept(await device.scanPhoto(photo));
-                    } finally {
-                      photo.release();
-                      setCamera(false);
-                    }
-                  }),
-                true,
-              )}
+              {ready &&
+                button(
+                  "撮影する",
+                  () =>
+                    guard("端末で読み取り中…", async () => {
+                      const photo = await cameraView.current?.takePictureAsync({
+                        pictureRef: true,
+                      });
+                      if (!photo) throw Error();
+                      try {
+                        await accept(await device.scanPhoto(photo));
+                      } finally {
+                        photo.release();
+                        setCamera(false);
+                      }
+                    }),
+                  true,
+                )}
               {button("撮影をやめる", () => setCamera(false))}
             </>
           ) : (
@@ -348,10 +366,15 @@ export function Receipt({
       ) : (
         <>
           {notice(
-            edit
-              ? `未確定 ・ 信頼度　${edit.confidence}　原画像と照合してください`
-              : "未確定 ・ 画像と原文はこの端末のみ",
+            existing
+              ? "レシート購入を編集 ・ 税区分と合計を照合してください"
+              : edit
+                ? `未確定 ・ 信頼度　${edit.confidence}　原画像と照合してください`
+                : "未確定 ・ 画像と原文はこの端末のみ",
           )}
+          {scan &&
+            !scan.raw.trim() &&
+            notice("文字を検出できません。画像を破棄して撮り直すか、手入力してください。")}
           {edit &&
             note(
               summary && summary.total === edit.total
@@ -359,27 +382,62 @@ export function Receipt({
                 : `要確認 ・ 合計不一致または税区分不明　計算 ${summary?.total ?? "—"}円`,
               true,
             )}
-          {button(zoom ? "原画像を閉じる" : "原画像・OCR原文を見る", () => expand(!zoom))}
-          {zoom && (
+          {scan && button(zoom ? "原画像を閉じる" : "原画像・OCR原文を見る", () => expand(!zoom))}
+          {scan && zoom && (
             <View style={card}>
               <Image
                 source={{ uri: `data:image/jpeg;base64,${scan.image}` }}
                 resizeMode="contain"
-                style={{ height: 410 }}
+                style={{ height: turn % 2 ? 260 : 410, transform: [{ rotate: `${turn * 90}deg` }] }}
                 accessibilityLabel="レシート原画像"
               />
               {note("端末の日本語 OCR 原文", true)}
               {note(scan.raw)}
+              {button("画像を回転して見る", () => rotate((turn + 1) % 4))}
             </View>
           )}
-          {!edit ? (
+          {!edit && scan ? (
             <>
               <View style={card}>
                 {note("AI に渡す内容", true)}
                 {note(masked.join("\n") || "送信できる項目がありません")}
               </View>
               {note("画像・原文・会員番号は送りません。試験用の店と商品辞書にない行は省きます。")}
-              {!!masked.length &&
+              {source === undefined ? (
+                button("読み取りを訂正", () => correct(scan.corrected ?? scan.raw))
+              ) : (
+                <View style={card}>
+                  {note("送信用の読み取りを修正 ・ 原文は保持します")}
+                  <TextInput
+                    multiline
+                    accessibilityLabel="OCR訂正"
+                    style={{
+                      color: ink,
+                      borderColor: blue,
+                      borderWidth: 1,
+                      padding: 12,
+                      borderRadius: 12,
+                      minHeight: 160,
+                    }}
+                    maxLength={12000}
+                    value={source}
+                    onChangeText={correct}
+                  />
+                  {button("訂正して送信内容を確認", () =>
+                    guard("保存中…", () =>
+                      persist({
+                        type: "retry",
+                        job: scan.job,
+                        next: Crypto.randomUUID(),
+                        corrected: source,
+                      }),
+                    ),
+                  )}
+                  {button("訂正をやめる", () => correct(undefined))}
+                </View>
+              )}
+              {source === undefined &&
+                !!masked.length &&
                 button(
                   "AIで候補を作成",
                   () => guard("サーバー AI で解析中…", () => analyze(scan)),
@@ -393,115 +451,124 @@ export function Receipt({
                 )}
             </>
           ) : (
-            <>
-              <View style={card}>
-                {input("店名", edit.shop, (shop) => set({ ...edit, shop }), "shop-ai")}
-                <View style={row}>
-                  {input("購入日", edit.date, (date) => set({ ...edit, date }), "date-ai")}
-                  {input("時刻（HH:MM）", edit.time, (time) => set({ ...edit, time }), "time-ai")}
-                </View>
-                {input(
-                  "レシートの税込合計",
-                  edit.total ?? "",
-                  (s) => set({ ...edit, total: s ? Number(s) : null }),
-                  "total-ai",
-                  true,
-                )}
-              </View>
-              {edit.lines.map((l, i) => {
-                const patch = (p: Partial<ReceiptLine>) =>
-                  set({ ...edit, lines: edit.lines.map((x, j) => (j === i ? { ...l, ...p } : x)) });
-                return (
-                  <View key={String(i)} style={card}>
-                    {note(`明細 ${i + 1} ・ 税込 ${summary?.values[i] ?? "—"}円`, true)}
-                    {input("商品名", l.name, (name) => patch({ name }), `name${i}`)}
-                    <View style={row}>
-                      {input(
-                        "数量",
-                        l.quantity,
-                        (s) => patch({ quantity: Number(s) }),
-                        `q${i}`,
-                        true,
-                      )}
-                      {input(
-                        "1点の容量",
-                        l.size,
-                        (s) => patch({ size: Number(s) }),
-                        `sz${i}`,
-                        true,
-                      )}
-                    </View>
-                    <View style={row}>
-                      {(["個", "g", "ml"] as const).map((unit) =>
-                        button(
-                          (l.unit === unit ? "✓ " : "") + unit,
-                          () => patch({ unit }),
-                          l.unit === unit,
-                          unit + i,
-                        ),
-                      )}
-                    </View>
-                    <View style={row}>
-                      {input(
-                        "値引前の行合計",
-                        l.gross,
-                        (s) => patch({ gross: Number(s) }),
-                        `gross${i}`,
-                        true,
-                      )}
-                      {input(
-                        "値引き",
-                        l.discount,
-                        (s) => patch({ discount: Number(s) }),
-                        `discount${i}`,
-                        true,
-                      )}
-                    </View>
-                    {l.tax === "?" && notice("税区分を選んでください")}
-                    <View style={row}>
-                      {(["内税", "外税"] as const).flatMap((tax) =>
-                        (["8", "10"] as const).map((rate) =>
-                          button(
-                            `${(l.tax === tax && l.rate === rate ? "✓ " : "") + tax + rate}%`,
-                            () => patch({ tax, rate }),
-                            l.tax === tax && l.rate === rate,
-                            tax + rate + i,
-                          ),
-                        ),
-                      )}
-                    </View>
-                    {button(
-                      "明細を外す",
-                      () => set({ ...edit, lines: edit.lines.filter((_, n) => n !== i) }),
-                      false,
-                      `remove${i}`,
-                    )}
+            edit && (
+              <>
+                <View style={card}>
+                  {input("店名", edit.shop, (shop) => set({ ...edit, shop }), "shop-ai")}
+                  <View style={row}>
+                    {input("購入日", edit.date, (date) => set({ ...edit, date }), "date-ai")}
+                    {input("時刻（HH:MM）", edit.time, (time) => set({ ...edit, time }), "time-ai")}
                   </View>
-                );
-              })}
-              {button("明細を追加", () => set({ ...edit, lines: [...edit.lines, blank] }))}
-              {button("訂正を一時保存", () =>
-                guard("保存中…", () => persist({ type: "edit", job: scan.job, review: edit })),
-              )}
-              {summary && summary.total === edit.total
-                ? button("照合して登録", () => finish(scan, edit), true)
-                : notice("合計・税区分を修正すると登録できます")}
-            </>
+                  {input(
+                    "レシートの税込合計",
+                    edit.total ?? "",
+                    (s) => set({ ...edit, total: s ? Number(s) : null }),
+                    "total-ai",
+                    true,
+                  )}
+                </View>
+                {edit.lines.map((l, i) => {
+                  const patch = (p: Partial<ReceiptLine>) =>
+                    set({
+                      ...edit,
+                      lines: edit.lines.map((x, j) => (j === i ? { ...l, ...p } : x)),
+                    });
+                  return (
+                    <View key={String(i)} style={card}>
+                      {note(`明細 ${i + 1} ・ 税込 ${summary?.values[i] ?? "—"}円`, true)}
+                      {input("商品名", l.name, (name) => patch({ name }), `name${i}`)}
+                      <View style={row}>
+                        {input(
+                          "数量",
+                          l.quantity,
+                          (s) => patch({ quantity: Number(s) }),
+                          `q${i}`,
+                          true,
+                        )}
+                        {input(
+                          "1点の容量",
+                          l.size,
+                          (s) => patch({ size: Number(s) }),
+                          `sz${i}`,
+                          true,
+                        )}
+                      </View>
+                      <View style={row}>
+                        {(["個", "g", "ml"] as const).map((unit) =>
+                          button(
+                            (l.unit === unit ? "✓ " : "") + unit,
+                            () => patch({ unit }),
+                            l.unit === unit,
+                            unit + i,
+                          ),
+                        )}
+                      </View>
+                      <View style={row}>
+                        {input(
+                          "値引前の行合計",
+                          l.gross,
+                          (s) => patch({ gross: Number(s) }),
+                          `gross${i}`,
+                          true,
+                        )}
+                        {input(
+                          "値引き",
+                          l.discount,
+                          (s) => patch({ discount: Number(s) }),
+                          `discount${i}`,
+                          true,
+                        )}
+                      </View>
+                      {l.tax === "?" && notice("税区分を選んでください")}
+                      <View style={row}>
+                        {(["内税", "外税"] as const).flatMap((tax) =>
+                          (["8", "10"] as const).map((rate) =>
+                            button(
+                              `${(l.tax === tax && l.rate === rate ? "✓ " : "") + tax + rate}%`,
+                              () => patch({ tax, rate }),
+                              l.tax === tax && l.rate === rate,
+                              tax + rate + i,
+                            ),
+                          ),
+                        )}
+                      </View>
+                      {button(
+                        "明細を外す",
+                        () => set({ ...edit, lines: edit.lines.filter((_, n) => n !== i) }),
+                        false,
+                        `remove${i}`,
+                      )}
+                    </View>
+                  );
+                })}
+                {button("明細を追加", () => set({ ...edit, lines: [...edit.lines, blank] }))}
+                {!existing &&
+                  scan &&
+                  button("訂正を一時保存", () =>
+                    guard("保存中…", () => persist({ type: "edit", job: scan.job, review: edit })),
+                  )}
+                {summary && summary.total === edit.total
+                  ? button("照合して登録", () => finish(scan, edit), true)
+                  : notice("合計・税区分を修正すると登録できます")}
+              </>
+            )
           )}
-          {button("手入力で登録", manual)}
-          {button("原画像と候補を破棄", () =>
-            Alert.alert("未確定の記録を削除しますか？", "この端末の画像と候補を削除します。", [
-              { text: "戻る" },
-              {
-                text: "破棄",
-                onPress: () =>
-                  guard("削除中…", async () => {
-                    await persist({ type: "discard", job: scan.job });
-                    void api(`${path}/${scan.job}/cancel`, "POST").catch(() => {});
-                  }),
-              },
-            ]),
-          )}
+          {!existing && button("手入力で登録", manual)}
+          {!existing &&
+            scan &&
+            button("原画像と候補を破棄", () =>
+              Alert.alert("未確定の記録を削除しますか？", "この端末の画像と候補を削除します。", [
+                { text: "戻る" },
+                {
+                  text: "破棄",
+                  onPress: () =>
+                    guard("削除中…", async () => {
+                      await persist({ type: "discard", job: scan.job });
+                      void api(`${path}/${scan.job}/cancel`, "POST").catch(() => {});
+                    }),
+                },
+              ]),
+            )}
         </>
       )}
     </>

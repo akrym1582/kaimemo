@@ -1,0 +1,23 @@
+appId: jp.kaimemo.e2e
+---
+- launchApp
+- tapOn: 家族を選ぶ・再接続
+- tapOn: 保存した端末で再接続
+- tapOn: わが家を開く
+- tapOn: 家族の家計簿を開く
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 20000
+- tapOn: レシートを撮る
+- extendedWaitUntil:
+    visible: 撮影する
+    timeout: 20000
+- tapOn: 撮影する
+- extendedWaitUntil:
+    visible: 原画像・OCR原文を見る
+    timeout: 50000
+- tapOn: 原画像・OCR原文を見る
+- scrollUntilVisible:
+    element: 端末の日本語 OCR 原文
+- takeScreenshot: captured
+- stopApp

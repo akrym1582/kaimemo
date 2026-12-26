@@ -1,4 +1,4 @@
-import { confirmScan, updateScan, type EditScan } from "./scans";
+import { expire, confirmScan, updateScan, type EditScan } from "./scans";
 import { snapshot, type Operation } from "@kaimemo/contracts";
 import { overlay } from "@kaimemo/domain";
 import { bookFile, purgeExcept } from "./database";
@@ -29,8 +29,7 @@ export function synchronizer(
       if (!closed) display({ ...book, queue: [...book.queue], conflicts: [...book.conflicts] });
     }
     try {
-      if (book.scan && book.scan.expires <= Date.now()) {
-        delete book.scan;
+      if (expire(book, Date.now())) {
         await file.save();
         publish();
       }
