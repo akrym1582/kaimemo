@@ -1,0 +1,5 @@
+appId: jp.kaimemo.e2e
+---
+- tapOn: 再試行
+- assertVisible: "306 円"
+- takeScreenshot: reconnected

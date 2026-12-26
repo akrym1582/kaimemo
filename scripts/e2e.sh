@@ -21,6 +21,7 @@ cleanup(){
 }
 trap cleanup EXIT
 adb logcat -c
+export MAESTRO_CLI_NO_ANALYTICS=1
 adb shell locksettings set-disabled true
 adb shell input keyevent 82
 adb shell settings put system font_scale 1.0
@@ -41,10 +42,14 @@ fi
 adb install "$apk"
 adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
 sleep 1
-flow=$PWD/.maestro/home.yaml
+flows=$PWD/.maestro
 cd "$out"
-maestro test --format junit --output report.xml -e APP_ID="$app" -e BANNER="$banner" "$flow"
-test -s home.png
+run_flow() {
+ local flow=$1
+ maestro test --test-output-dir "$out" --format junit --output "$flow.xml" -e APP_ID="$app" -e BANNER="$banner" "$flows/$flow.yaml"
+}
+run_flow home
+for screenshot in home history empty list restored; do test -s "$screenshot.png"; done
 adb shell wm size 880x1760
 adb shell settings put system font_scale 1.4
 adb shell cmd uimode night yes
@@ -54,8 +59,9 @@ sleep 6
 adb exec-out screencap -p > small-dark-large.png
 if [[ $mode == e2e ]]; then
  adb reverse --remove tcp:8787
- adb shell am force-stop "$app"
- adb shell monkey -p "$app" 1
- sleep 10
- adb exec-out screencap -p > disconnected.png
+ adb shell settings put system font_scale 1.0
+ adb shell wm size 1080x2336
+ run_flow offline
+ adb reverse tcp:8787 tcp:8787
+ run_flow retry
 fi
