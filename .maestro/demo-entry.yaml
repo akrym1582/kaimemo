@@ -1,7 +1,10 @@
 appId: jp.kaimemo.demo
 ---
 - launchApp
-- tapOn: ホーム
+- extendedWaitUntil:
+    visible: "306 円"
+    timeout: 20000
+- assertVisible: デモ・同期なし
 - tapOn: 手入力で登録
 - tapOn:
     id: shop
