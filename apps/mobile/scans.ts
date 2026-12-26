@@ -1,13 +1,17 @@
+import { type FlyerEdit, editFlyer } from "./flyers.ts";
 import type { Scan, Candidate, Operation } from "../../packages/contracts/index.ts";
 import type { Book } from "./outbox.ts";
 
 export type EditScan =
+  | FlyerEdit
   | { type: "erase"; id: string }
   | { type: "new"; scan: Scan }
   | { type: "discard"; job: string }
   | { type: "result" | "edit"; job: string; review: Candidate }
   | { type: "retry"; job: string; next: string; corrected?: string };
 export function updateScan(book: Book, edit: EditScan) {
+  if (edit.type === "import" || edit.type === "remove" || edit.type === "page")
+    return editFlyer(book, edit);
   if (edit.type === "erase") {
     book.originals = book.originals?.filter((o) => o.id !== edit.id);
     return;
@@ -51,9 +55,14 @@ export function confirmScan(book: Book, op: Operation, job: string) {
   delete book.scan;
 }
 export function expire(book: Book, now: number) {
+  const timeout = book.flyer && book.flyer.expires <= now;
+  if (timeout) {
+    delete book.flyer;
+    delete book.source;
+  }
   const expired = book.scan && book.scan.expires <= now;
   if (expired) delete book.scan;
   const count = book.originals?.length;
   book.originals = book.originals?.filter((o) => o.expires > now);
-  return !!expired || count !== book.originals?.length;
+  return !!timeout || !!expired || count !== book.originals?.length;
 }

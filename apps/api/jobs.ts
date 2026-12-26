@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { jobInput, candidate, masked } from "@kaimemo/contracts";
-import { interpret, tokyoMonth } from "@kaimemo/domain";
+import { jobInput, candidate, masked, offerSchema, flyerInput } from "@kaimemo/contracts";
+import { interpret, tokyoMonth, extractOffer } from "@kaimemo/domain";
 import { type Api, type Bindings, digest, now } from "./identity";
 import { z } from "zod";
 
@@ -26,7 +26,10 @@ function provider(env: Bindings): ReceiptProvider | undefined {
 receiptRoutes.post("/", async (c) => {
   if (!provider(c.env)) throw new HTTPException(503);
   const limit = z.coerce.number().int().positive().max(1000).parse(c.env.AI_JOB_LIMIT);
-  const { job, text } = jobInput.parse(await c.req.json());
+  const body = await c.req.json();
+  const { job, text } = z
+    .union([jobInput, z.strictObject({ job: z.uuid(), text: flyerInput })])
+    .parse(body);
   const { sid, sub } = c.var.principal,
     family = z.uuid().parse(c.req.param("id"));
   const prompt = JSON.stringify(text),
@@ -65,7 +68,7 @@ receiptRoutes.get("/:job", async (c) => {
   return c.json({
     state: row.state,
     attempts: row.attempts,
-    candidate: row.answer ? candidate.parse(JSON.parse(row.answer)) : null,
+    candidate: row.answer ? z.union([candidate, offerSchema]).parse(JSON.parse(row.answer)) : null,
   });
 });
 receiptRoutes.post("/:job/cancel", async (c) => {
@@ -96,7 +99,7 @@ async function processTicket(env: Bindings, { family, job, generation }: Ticket)
     await env.MASKED.put(key, claim.prompt);
     const obj = await env.MASKED.get(key);
     if (!obj) throw Error("Retry");
-    const input = masked.parse(await obj.json());
+    const input = z.union([masked, flyerInput]).parse(await obj.json());
     const usage = await db
       .prepare(
         `UPDATE usage SET calls=calls+1,input_chars=input_chars+? WHERE family=? AND month=? AND EXISTS(SELECT 1 FROM receipt_jobs WHERE ${active})`,
@@ -107,7 +110,11 @@ async function processTicket(env: Bindings, { family, job, generation }: Ticket)
     // A provider failure is injected only in isolated tests by a server setting.
     if (env.AI_RETRY_TEST === "once" && claim.attempts === 1) throw Error("Retry");
     const started = Date.now();
-    const answer = JSON.stringify(candidate.parse(await model.analyze(input)));
+    const answer = JSON.stringify(
+      Array.isArray(input)
+        ? candidate.parse(await model.analyze(input))
+        : offerSchema.parse(extractOffer(input.flyer)),
+    );
     await db.batch([
       db
         .prepare(

@@ -1,0 +1,10 @@
+appId: jp.kaimemo.e2e
+---
+- scrollUntilVisible:
+    element: 2ページを解析
+- tapOn: 2ページを解析
+- extendedWaitUntil:
+    visible: "2ページ ・ 失敗"
+    timeout: 30000
+- takeScreenshot: page-failed
+- stopApp

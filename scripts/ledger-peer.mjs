@@ -31,13 +31,48 @@ if (process.argv[2] === "receipt") {
   const saved = rows.filter((r) => r.value.receipt);
   assert.equal(saved.length, 1);
   const { receipt, lines, shop } = saved[0].value;
-  assert.equal(shop, "TestShop");
+  assert.equal(shop, "EditedShop");
+  assert.equal(saved[0].version, 2);
+  assert.deepEqual(
+    receipt.lines.map((l) => [l.rate, l.discount]),
+    [
+      ["8", 20],
+      ["10", 0],
+    ],
+  );
   assert.equal(receipt.total, 600);
   assert.deepEqual(
     lines.map((l) => l.yen),
     [380, 220],
   );
   console.log("Confirmed one corrected receipt: 380 + 220 = 600");
+  const prior = new Date(Date.now() - 31 * 86400000).toISOString().slice(0, 10);
+  for (let i = 0; i < 3; i++)
+    await peer.call(`${root}/operations`, "POST", {
+      id: crypto.randomUUID(),
+      op: crypto.randomUUID(),
+      base: 0,
+      value: {
+        kind: "purchase",
+        date: prior,
+        shop: "みどりマート",
+        status: "confirmed",
+        lines: [
+          { name: "ヨーグルト", size: 400, unit: "g", quantity: 1, yen: 158 },
+          { name: "食パン", size: 1, unit: "個", quantity: 1, yen: 219 },
+          { name: "たまご", size: 10, unit: "個", quantity: 1, yen: 238 + i * 10 },
+        ],
+      },
+    });
+} else if (process.argv[2] === "flyer") {
+  assert.equal(
+    rows.filter(
+      (r) => r.value.kind === "item" && r.value.name === "ヨーグルト" && r.value.quantity === 1,
+    ).length,
+    1,
+  );
+  assert.equal(total, date.startsWith("2026-12") ? 2600 : 2000);
+  console.log("Shared list verified; no flyer spend");
 } else assert.equal(total, process.argv[2] === "seed" ? 1200 : 2000);
 console.log("Server monthly total", total);
 await peer.call(`/v1/devices/${current}`, "DELETE");

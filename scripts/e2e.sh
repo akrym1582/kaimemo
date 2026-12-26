@@ -120,6 +120,19 @@ if [[ $mode == e2e ]]; then
  adb reverse tcp:8787 tcp:8787
  run_flow receipt-save
  run_flow shutter
+ adb shell pkill -INT screenrecord || true
+ sleep 2
+ (cd "$project" && bash scripts/share/build.sh)
+ adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
+ cp "$project"/fixtures/Flyer.{png,pdf} "$out/"
+ adb shell am start -W -n jp.kaimemo.fixture/.Sender --es kind pdf
+ run_flow flyer-read
+ adb reverse --remove tcp:8787
+ run_flow flyer-offline
+ adb reverse tcp:8787 tcp:8787
+ run_flow flyer-retry
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" flyer >> ledger.txt
+ for screenshot in original-deleted reedit reedited share flyer-ocr two-pages page-failed page-retry offers offer-detail offer-source offer-list;do test -s "$screenshot.png";done
  test -s captured.png
  NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" receipt >> ledger.txt
  for screenshot in intake camera picker masked original recognized ai-offline candidate tax corrected saved archive initial; do test -s "$screenshot.png"; done

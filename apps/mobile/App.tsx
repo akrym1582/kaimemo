@@ -140,7 +140,7 @@ function Main() {
                 return (
                   <Pressable
                     key={label}
-                    disabled={i !== 0 || demo}
+                    disabled={demo}
                     accessibilityRole="button"
                     onPress={() => setFamilyOpen(true)}
                     style={[styles.action, i === 0 ? { backgroundColor: tint } : card]}
@@ -149,7 +149,7 @@ function Main() {
                     <Text style={{ color: blue, fontWeight: "bold", textAlign: "center" }}>
                       {label}
                     </Text>
-                    <Text style={{ color }}>{!demo && i === 0 ? "家族を選択" : "準備中"}</Text>
+                    <Text style={{ color }}>{!demo ? "家族を選択" : "準備中"}</Text>
                   </Pressable>
                 );
               })}
@@ -254,7 +254,7 @@ function Main() {
       <View style={[{ flexDirection: "row" }, card]}>
         {tabs.map((label, i) => {
           const Icon = icons[i];
-          const disabled = i === 3;
+          const disabled = demo && i === 3;
           const ink = tab === i ? blue : color;
           return (
             <Pressable
@@ -268,7 +268,9 @@ function Main() {
                 tab === i && { backgroundColor: tint },
                 disabled && { opacity: 0.55 },
               ]}
-              onPress={() => (i === 2 ? (demo ? manual() : setFamilyOpen(true)) : setTab(i))}
+              onPress={() =>
+                i === 2 || i === 3 ? (demo ? manual() : setFamilyOpen(true)) : setTab(i)
+              }
             >
               <Icon color={ink} size={22} />
               <Text

@@ -1,3 +1,4 @@
+import { Offers } from "./Offers";
 import { Receipt } from "./Receipt";
 import { tabs, icons } from "./tabs";
 import { operation, type Entry, type Row, type Operation, type Purchase } from "@kaimemo/contracts";
@@ -137,6 +138,7 @@ export function Ledger({ family, name, start, close }: Props) {
     return (
       <Pressable
         key={key}
+        testID={key === "receipt-edit" ? key : undefined}
         disabled={busy}
         accessibilityRole="button"
         onPress={fn}
@@ -448,6 +450,25 @@ export function Ledger({ family, name, start, close }: Props) {
             ) : (
               book && (
                 <>
+                  {tab === "特売" && family && (
+                    <Offers
+                      family={family}
+                      rows={rows}
+                      doc={book.flyer}
+                      source={book.source}
+                      refresh={() => mutate()}
+                      top={() => scroll.current?.scrollTo({ y: 0 })}
+                      persist={(e) => worker.submit(false, undefined, undefined, e)}
+                      add={(name, quantity) =>
+                        save(randomUUID(), 0, { kind: "item", name, quantity, done: false })
+                      }
+                    />
+                  )}
+                  {tab === "取込" &&
+                    family &&
+                    !cameraStart &&
+                    !book.scan &&
+                    action("チラシを取り込む", () => go("特売"))}
                   {tab === "取込" && (
                     <Receipt
                       key={book.scan?.job ?? "empty"}
@@ -487,6 +508,7 @@ export function Ledger({ family, name, start, close }: Props) {
                             camera(!book.scan);
                             go("取込");
                           })}
+                          {action("チラシ", () => go("特売"))}
                           {action("画像・取込", () => {
                             camera(false);
                             go("取込");
@@ -581,10 +603,14 @@ export function Ledger({ family, name, start, close }: Props) {
                                 ))}
                               {v.status !== "cancelled" && (
                                 <View style={rowStyle}>
-                                  {action("編集", () =>
-                                    v.receipt
-                                      ? editing({ id, value: v, version })
-                                      : set(form({ id, value: v, version })),
+                                  {action(
+                                    "編集",
+                                    () =>
+                                      v.receipt
+                                        ? editing({ id, value: v, version })
+                                        : set(form({ id, value: v, version })),
+                                    "sub",
+                                    v.receipt ? "receipt-edit" : "編集",
                                   )}
                                   {action(
                                     "購入を取消",
@@ -679,11 +705,14 @@ export function Ledger({ family, name, start, close }: Props) {
               <Pressable
                 accessibilityRole="tab"
                 key={label}
-                accessibilityLabel={label === "特売" ? "特売 準備中" : label}
-                disabled={label === "特売" || busy}
-                accessibilityState={{ disabled: label === "特売" || busy, selected: active }}
+                accessibilityLabel={!family && label === "特売" ? "特売 準備中" : label}
+                disabled={(!family && label === "特売") || busy}
+                accessibilityState={{
+                  disabled: (!family && label === "特売") || busy,
+                  selected: active,
+                }}
                 style={{
-                  opacity: label === "特売" ? 0.5 : 1,
+                  opacity: !family && label === "特売" ? 0.5 : 1,
                   flex: 1,
                   minHeight: 58,
                   alignItems: "center",
