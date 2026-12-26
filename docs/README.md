@@ -9,6 +9,7 @@
 | Google ログイン、家族の認可、端末紛失対策 | [セキュリティ](security.md) |
 | 手入力、家族の記録とオフライン同期 | [操作・制限と検証](ledger.md) |
 | レシート OCR と確認保存 | [サーバー AI と試験範囲](receipts.md) |
+| チラシと特売 | [画像・PDF・Android 共有と再試行](flyers.md) |
 | 作成済み環境 kaimemo、GitHub Actions のエミュレーター試験、Codex の画面レビュー、Preview APK | [開発・検証手順](codex.md) |
 
 ## 最初の検証順序

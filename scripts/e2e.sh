@@ -131,6 +131,9 @@ if [[ $mode == e2e ]]; then
  run_flow flyer-offline
  adb reverse tcp:8787 tcp:8787
  run_flow flyer-retry
+ adb shell am start -W -n jp.kaimemo.fixture/.Sender --es kind png
+ run_flow flyer-image
+ for screenshot in set-offer one-item flyer-image flyer-duplicate;do test -s "$screenshot.png";done
  NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" flyer >> ledger.txt
  for screenshot in original-deleted reedit reedited share flyer-ocr two-pages page-failed page-retry offers offer-detail offer-source offer-list;do test -s "$screenshot.png";done
  test -s captured.png

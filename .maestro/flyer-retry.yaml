@@ -44,4 +44,24 @@ appId: jp.kaimemo.e2e
 - scrollUntilVisible:
     element: "ヨーグルト ×1"
 - takeScreenshot: offer-list
+- tapOn: 特売
+- scrollUntilVisible:
+    element:
+      id: offer1
+- tapOn:
+    id: offer1
+- assertVisible: ".*2点で350円"
+- takeScreenshot: set-offer
+- tapOn: 1点
+- assertVisible: 単品価格は別途確認してください
+- assertNotVisible: ".*88円お得"
+- takeScreenshot: one-item
+- tapOn: 特売一覧へ
+- scrollUntilVisible:
+    element: チラシを削除
+- tapOn: チラシを削除
+- tapOn: 削除
+- extendedWaitUntil:
+    visible: "画像・PDF を選ぶ"
+    timeout: 15000
 - stopApp

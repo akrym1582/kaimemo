@@ -58,7 +58,7 @@ class DeviceModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("KaimemoDevice")
-    OnNewIntent { intent -> appContext.currentActivity?.intent = intent }
+    OnNewIntent { intent -> if(intent.action==Intent.ACTION_SEND) appContext.currentActivity?.intent = intent }
     Function("hasShare") { appContext.currentActivity?.intent?.action == Intent.ACTION_SEND }
     Function("clearShare") {
       val activity=appContext.currentActivity

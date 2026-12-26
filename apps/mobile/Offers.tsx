@@ -72,6 +72,14 @@ export function Offers({
   const target = tomorrow
     ? `${japanTime(new Date(Date.parse(`${when}+09:00`) + 86400000)).slice(0, 10)}T12:00`
     : when;
+  useEffect(() => {
+    if (doc?.id) return;
+    select(-1);
+    show("");
+    check(false);
+    filter("");
+    next(false);
+  }, [doc?.id]);
   const root = `/families/${family}/receipts`;
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
@@ -324,6 +332,7 @@ export function Offers({
           top();
         })}
         {info}
+        {exists && alert("買い物リストに追加済み")}
         <View style={card}>
           {note(`${icon(o.name)}  ${o.name || "商品要確認"}  ${o.size || "?"}${o.unit}`, true)}
           {note([o.shop, o.maker].join(" ・ "))}
@@ -396,9 +405,7 @@ export function Offers({
             />
           </View>
         )}
-        {exists
-          ? alert("買い物リストに追加済み")
-          : o.name && button("買い物リストに追加", () => add(o.name, qty), true)}
+        {exists ? null : o.name && button("買い物リストに追加", () => add(o.name, qty), true)}
       </>
     );
   }
@@ -410,7 +417,15 @@ export function Offers({
       {note("特売", true)}
       {info}
       {note(`チラシ ${doc.pages.length}ページ ・ 解析済み ${ranked.length}件`)}
-      {shared && alert("別の共有があります。現在の原本を削除するまで取り込みません。")}
+      {shared && (
+        <>
+          {alert("別の共有があります。現在の原本を削除するまで取り込みません。")}
+          {button("共有を取り消す", () => {
+            device.clearShare();
+            share(false);
+          })}
+        </>
+      )}
       {doc.pages.map(
         (p, i) =>
           p.state !== "ready" && (

@@ -12,7 +12,7 @@ import android.os.ParcelFileDescriptor
 import android.system.Os
 import android.util.Base64
 import java.io.ByteArrayOutputStream
-import java.io.FileOutputStream
+
 
 private const val maxBytes = 4*1024*1024
 private val supported = setOf("application/pdf","image/jpeg","image/png")
@@ -35,6 +35,7 @@ private fun <T> pdf(data: ByteArray, read: (PdfRenderer)->T): T {
 
 internal fun readFlyer(context: Context, uri: Uri, declared: String?): Map<String,Any> {
   require(uri.scheme=="content" && !uri.authority.isNullOrBlank())
+  require(uri.authority?.startsWith(context.packageName)!=true)
   require(context.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_READ_URI_PERMISSION)==PackageManager.PERMISSION_GRANTED)
   val type=context.contentResolver.getType(uri)
   require(type in supported && (declared==null || declared==type))
