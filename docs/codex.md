@@ -2,12 +2,12 @@
 
 [開発資料](README.md) / [公式の環境作成ガイド](https://learn.chatgpt.com/docs/environments/cloud-environments)
 
-## 最初は開発用を1つ
+## 作成済みの環境を使う
 
-Web またはデスクトップの Settings → Codex Cloud → Environments → Create environment で対象リポジトリを選び、Get started を実行する。以下を環境作成時の依頼に使う。設定とテスト結果を確認して Publish し、新しいタスクで動作確認する。これは設定案であり、作成済み環境ではない。
+Codex Cloud で **kaimemo** を選択する。以下は既存環境の確認・更新用。タスク開始時に対象リポジトリ、作業ブランチ、対象コミット、ツールの版を確認する。Android エミュレーターは GitHub Actions 側で動かす。
 
 ```text
-環境名は kaimemo-dev。対象は akrym1582/kaimemo のみ。
+環境名は kaimemo。対象は akrym1582/kaimemo のみ。
 Linux 上で Node.js 26 系、pnpm 11 系、Git を準備してください。
 Node.js はルートの .nvmrc に合わせ、pnpm は packageManager の指定があればそれを使用してください。
 リポジトリのルートでバージョンを確認してください。
@@ -55,7 +55,39 @@ pnpm test
 - テスト用の D1 と家庭 DB は毎回初期化可能にし、別家庭の拒否、同時更新、再送、移行を試す。アプリ側は SWR と端末 DB の境界を差し替えて検証する。
 - 依存追加や lockfile 更新後はインストールを再実行する。環境の準備内容も変わる場合は Edit → Republish 後、新規タスクで確認する。
 
-## Android は別の検証経路
+## GitHub Actions での Android 検証
+
+以下はワークフローの実装要件。最初の画面から起動試験を導入し、機能追加と同じ PR で対象フローを拡充する。
+
+| 実行契機 | 実施内容 | 確認する成果物 |
+| --- | --- | --- |
+| アプリ・共通コード・ビルド設定の PR | lint・型・単体試験後、Android エミュレーターで Maestro を実行 | テスト結果、主要画面の PNG、失敗時の動画・Logcat |
+| UI に影響する変更 | dots が対象の Actions 実行を Codex に渡して画面レビューを依頼 | 対象 SHA、レビュー結果、修正前後の画像 |
+| main 更新時または信頼済みの手動実行 | 同じ SHA で自動試験に合格後、Preview APK を生成して起動確認 | APK、SHA-256、インストール手順、試験結果 |
+
+### エミュレーターと Maestro
+
+1. Linux ランナーで KVM の利用可否を確認する。Node.js は .nvmrc、pnpm は packageManager を参照。JDK、Android SDK、AVD の API レベル・ABI、Maestro、Gradle Wrapper の版を固定する。画面ロックなし、日本語、Asia/Tokyo、合成データで再現可能にする。
+2. 本番から分離した E2E 用 APK をビルドし、起動完了した AVD に adb でインストールする。Google 認証、AI、決済はテスト専用の代替実装を使う。外部サービスや本番シークレットへの接続は不要。権限は原則 contents: read とし、未信頼の PR コードに署名鍵を渡さない。
+3. 初回は起動、ホーム表示、買い物リストへの牛乳追加、再起動後の保持を実装済みの範囲で試す。次にレシート画像・複数ページ PDF の取り込み、金額修正、月計、特売条件と掲載箇所、オフライン再送を [受け入れ例](product.md) と照合する。未対応フローを合格に含めない。
+4. Maestro の takeScreenshot で主要画面と変更箇所を撮る。動画は操作前に録画を開始し、失敗時のみ残す。終了処理は失敗時も実行し、テストレポート、PNG、失敗時の動画とアプリの Logcat を Actions Artifacts に保存する。AVD 起動失敗時は起動ログを残す。検証失敗を成果物の保存成功で打ち消さない。
+5. 成果物名には対象コミット SHA、実行 ID、再実行番号、端末条件を含める。公開可能な合成データだけを使い、ログ・画像の秘密情報を除外する。保存期間は7日を初期案とする。
+
+### Codex による画面レビュー
+
+- dots は PR、実際にテストした SHA、Actions 実行 URL、画像の場所、期待動作を環境 kaimemo の Codex に渡す。CI の成功と画像の目視レビューを別々に記録する。取得できなければ画像を添付するか、未確認と明記する。
+- Codex は実際の画像を開き、小画面・大きなフォント、ライト／ダーク、長い商品名、金額桁、キーボード表示、空・読込中・エラー状態で、文字切れ、重なり、読みにくさ、ボタンの隠れ、税・特売条件の誤表示を点検する。未撮影の状態は追加撮影する。
+- PR に「SHA／画面・端末条件／画像名／期待と実際／重要度／対応・再確認結果」を残す。操作不能、金額や条件の誤認、情報露出は修正して同じ条件で再実行し、新しい SHA の画像で再確認する。
+
+### 家族が試せる Preview APK
+
+- JavaScript と必要な静的資産を同梱し、Metro、Expo Go、PC なしで起動できる署名済み APK を作る。E2E 用の認証迂回を含めない。試用専用の applicationId と署名を使い、更新インストール用の鍵は保護された環境で管理する。本番署名やストア公開は行わない。
+- ARM64 実機を対象に含める。可能なら AVD の ABI も含めた同一 APK を使い、開発サーバー停止状態で新規インストール、起動、再起動を確認する。ABI が異なる場合は実際に試験した APK を明記する。起動確認とバックエンドを必要とする機能の確認は区別する。
+- Actions の対象実行 → Artifacts から ZIP を取得し、展開後に APK の SHA-256 を照合して試用端末にインストールする。実行 URL、SHA、対象 Android、使用する API 環境、モック範囲、既知の制限を添える。署名や試験が未完なら配布可能扱いにしない。
+
+[GitHub Actions の成果物](https://docs.github.com/en/actions/concepts/workflows-and-actions/workflow-artifacts) · [Maestro の画面取得](https://docs.maestro.dev/reference/commands-available/takescreenshot) · [Expo の APK](https://docs.expo.dev/build-reference/apk/)
+
+## Android 実機での最終確認
 
 Android ビルドが必要な段階で GitHub Actions または Android Studio に、採用した Expo SDK・Gradle と互換の JDK、Android SDK、Gradle Wrapper を用意する。必要なら専用のビルド環境を追加する。Windows の Android Studio と USB 実機でも検証できる。WSL や Docker は前提にしない。
 
