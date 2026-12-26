@@ -58,7 +58,30 @@ class DeviceModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("KaimemoDevice")
-    AsyncFunction("pickReceipt") { promise: Promise ->
+    OnNewIntent { intent -> appContext.currentActivity?.intent = intent }
+    Function("hasShare") { appContext.currentActivity?.intent?.action == Intent.ACTION_SEND }
+    Function("clearShare") {
+      val activity=appContext.currentActivity
+      if(activity?.intent?.action==Intent.ACTION_SEND) activity.intent=Intent()
+      true
+    }
+    AsyncFunction("flyerSource") Coroutine { selected:String? ->
+      val activity=requireNotNull(appContext.currentActivity)
+      val share = if(selected==null) withContext(Dispatchers.Main){
+        val incoming=activity.intent
+        require(incoming.action==Intent.ACTION_SEND)
+        activity.intent=Intent()
+        require(incoming.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        require(incoming.type!=null && (incoming.clipData?.itemCount ?: 1)==1)
+        incoming
+      } else null
+      val uri=if(share!=null) requireNotNull(share.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)) else android.net.Uri.parse(requireNotNull(selected))
+      withContext(Dispatchers.IO) { readFlyer(activity,uri,share?.type) }
+    }
+    AsyncFunction("flyerPage") Coroutine { data:String, pdf:Boolean, page:Int ->
+      withContext(Dispatchers.IO) { renderFlyer(data,pdf,page) }
+    }
+    AsyncFunction("pickReceipt") { flyer: Boolean, promise: Promise ->
       val activity = requireNotNull(appContext.currentActivity)
       activity.runOnUiThread {
         if (picker != null) {
@@ -67,10 +90,10 @@ class DeviceModule : Module() {
           picker = promise
           try {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-              type = "image/*"
+              type = if(flyer) "*/*" else "image/*"
               addCategory(Intent.CATEGORY_OPENABLE)
               putExtra(Intent.EXTRA_LOCAL_ONLY,true)
-              putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("image/png","image/jpeg"))
+              putExtra(Intent.EXTRA_MIME_TYPES,if(flyer) arrayOf("image/png","image/jpeg","application/pdf") else arrayOf("image/png","image/jpeg"))
             }
             activity.startActivityForResult(intent, 38472)
           } catch (e: Exception) {

@@ -28,7 +28,10 @@ internal fun selectedImage(context: Context, source: String): Bitmap {
       bytes.write(buffer, 0, count)
     }
   }
-  val data = bytes.toByteArray()
+  return decodeReceipt(bytes.toByteArray())
+}
+
+internal fun decodeReceipt(data: ByteArray): Bitmap {
   val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
   BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
   require(bounds.outMimeType in listOf("image/png", "image/jpeg"))
@@ -62,7 +65,8 @@ internal fun recognize(bitmap: Bitmap): Map<String,String> {
       if (out.size() <= 450000) break
     }
     require(out.size() <= 450000)
-    return mapOf("raw" to text, "image" to Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP))
+    val positions = lines.joinToString(",") { (((it.boundingBox?.centerY() ?: 0)*100)/pixels.height).toString() }
+    return mapOf("positions" to positions,"raw" to text, "image" to Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP))
   } finally {
     client.close()
   }
