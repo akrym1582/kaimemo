@@ -17,6 +17,9 @@ importers:
       '@types/react':
         specifier: ~19.2.2
         version: 19.2.18
+      jose:
+        specifier: ^6.3.1
+        version: 6.3.1
       typescript:
         specifier: ~5.9.3
         version: 5.9.3
@@ -105,6 +108,9 @@ importers:
       swr:
         specifier: ^2
         version: 2.5.1(react@19.2.0)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/contracts:
     dependencies:

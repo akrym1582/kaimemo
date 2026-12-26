@@ -6,6 +6,10 @@ group = 'jp.kaimemo.device'
 version = '1.0.0'
 android {
   namespace "jp.kaimemo.device"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
 }
 dependencies {
   implementation 'androidx.credentials:credentials:1.5.0'
