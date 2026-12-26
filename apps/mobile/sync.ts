@@ -1,3 +1,5 @@
+import { mode } from "./mode";
+import { samples } from "./samples";
 import { expire, confirmScan, updateScan, type EditScan } from "./scans";
 import { snapshot, type Operation } from "@kaimemo/contracts";
 import { overlay } from "@kaimemo/domain";
@@ -18,7 +20,7 @@ export function synchronizer(
     sync: boolean,
     change?: Operation,
     resolve?: string,
-    edit?: EditScan,
+    edit?: EditScan | "resetDemo",
     job?: string,
   ) {
     if (closed) throw new Error("Ledger closed");
@@ -33,7 +35,14 @@ export function synchronizer(
         await file.save();
         publish();
       }
-      if (edit) updateScan(book, edit);
+      if (edit === "resetDemo") {
+        if (mode !== "demo" || family) throw Error("Not a demo");
+        book.rows = samples();
+        delete book.scan;
+        delete book.flyer;
+        delete book.source;
+        delete book.originals;
+      } else if (edit) updateScan(book, edit);
       if (job && change) confirmScan(book, change, job);
       if (resolve) book.conflicts = book.conflicts.filter((c) => c.op !== resolve);
       if (change) {
@@ -74,7 +83,7 @@ export function synchronizer(
     sync: boolean,
     change?: Operation,
     resolve?: string,
-    edit?: EditScan,
+    edit?: EditScan | "resetDemo",
     job?: string,
   ) {
     const work = tail

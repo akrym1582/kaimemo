@@ -39,7 +39,11 @@ if [[ $mode == e2e ]]; then
  apk=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
  banner='ローカル試験・同期なし'
 else
- apk=preview/kaimemo.apk
+ adb shell cmd connectivity airplane-mode enable
+ adb shell svc wifi disable
+ test "$(adb shell settings get global airplane_mode_on)" = 1
+ echo 'Airplane mode on before installation, Wi-Fi off' > "$out/network.txt"
+ apk=preview/kaimemo-x86_64.apk
  "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml > "$out/manifest-check.tmp"
  if grep -Fq 'android.intent.action.SEND"' "$out/manifest-check.tmp"; then exit 1; fi
  echo "Demo has no SEND filter" > "$out/share-check.txt"
@@ -65,6 +69,26 @@ run_flow() {
  # Maestro versions may nest PNGs in a timestamped folder.
  find "$out" -mindepth 2 -name '*.png' -exec cp -n {} "$out/" \;
 }
+if [[ $mode == demo ]];then
+ run_flow demo-entry
+ run_flow demo-scan
+ adb shell pkill -INT screenrecord || true
+ sleep 2
+ adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
+ run_flow demo-offer
+ adb shell wm size 880x1760
+ adb shell settings put system font_scale 1.4
+ adb shell cmd uimode night yes
+ sleep 5
+ run_flow demo-small
+ test "$(adb shell settings get global airplane_mode_on)" = 1
+ adb exec-out "head -c 16 /data/data/$app/files/SQLite/sample.db" | node -e '
+ const b=require("node:fs").readFileSync(0)
+ if(b.length!==16||b.toString().startsWith("SQLite format 3"))process.exit(1)
+ console.log("Encrypted database header check passed")' > database-check.txt
+ for image in home demo-entry review raw saved history offer price list dark restored reset;do test -s "$image.png";done
+ exit 0
+fi
 run_flow home
 for screenshot in home history empty list restored; do test -s "$screenshot.png"; done
 adb shell wm size 880x1760
@@ -74,14 +98,6 @@ sleep 5
 run_flow small
 test -s small-dark-large.png
 test -s small-list.png
-if [[ $mode == demo ]]; then
- adb shell settings put system font_scale 1.0
- adb shell wm size reset
- adb shell cmd uimode night no
- sleep 5
- run_flow demo-entry
- test -s demo-entry.png
-fi
 if [[ $mode == e2e ]]; then
  adb reverse --remove tcp:8787
  adb shell settings put system font_scale 1.0

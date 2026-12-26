@@ -1,0 +1,46 @@
+appId: jp.kaimemo.demo
+---
+- tapOn: 取込
+- assertNotVisible: レシートを撮る
+- tapOn: 見本レシートを解析
+- extendedWaitUntil:
+    visible: "合計一致.*600円"
+    timeout: 50000
+- takeScreenshot: review
+- tapOn: 原画像・OCR原文を見る
+- scrollUntilVisible:
+    element: 端末の日本語 OCR 原文
+- takeScreenshot: raw
+- scrollUntilVisible:
+    direction: UP
+    element: 原画像を閉じる
+- tapOn: 原画像を閉じる
+- scrollUntilVisible:
+    element:
+      id: shop-ai
+- tapOn:
+    id: shop-ai
+- eraseText: 24
+- inputText: SampleShop
+- hideKeyboard
+- scrollUntilVisible:
+    element: 照合して登録
+- tapOn: 照合して登録
+- tapOn: 確定する
+- extendedWaitUntil:
+    visible: "1,706 円"
+    timeout: 15000
+- scrollUntilVisible:
+    element: ".*SampleShop.*600 円"
+- takeScreenshot: saved
+- tapOn: 取込
+- assertVisible: "見本は登録済み.*"
+- assertNotVisible: 見本レシートを解析
+- tapOn: 家計簿
+- assertVisible: "1,706 円"
+- scrollUntilVisible:
+    element: 商品別価格履歴
+- tapOn: 商品別価格履歴
+- scrollUntilVisible:
+    element: "100gあたり 39.5円"
+- takeScreenshot: history

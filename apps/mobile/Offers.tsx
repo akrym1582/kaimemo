@@ -1,3 +1,5 @@
+import { mode } from "./mode";
+import { extractOffer } from "@kaimemo/domain";
 import { useShare } from "./share";
 import { offerSchema, type Flyer, type Row, type Offer } from "@kaimemo/contracts";
 import { allowedFlyer, compareOffer, japanTime, matchKey } from "@kaimemo/domain";
@@ -12,6 +14,7 @@ import { api, Denied, Reauthenticate, Conflict, Missing } from "./session";
 type Source = { data: string; pdf: boolean; pages: number };
 type Pixels = { image: string; raw: string; positions: string };
 const device = requireNativeModule<{
+  sampleAsset(flyer: boolean): Promise<string>;
   pickReceipt(flyer: boolean): Promise<string | null>;
   flyerSource(uri: string | null, version: number): Promise<Source>;
   flyerPage(data: string, pdf: boolean, index: number): Promise<Pixels>;
@@ -42,6 +45,7 @@ export function Offers({
   top: () => void;
   refresh: () => void;
 }) {
+  const demo = mode === "demo";
   const dark = useColorScheme() === "dark",
     ink = dark ? "#EEF5FF" : "#132848",
     blue = dark ? "#ABCCFF" : "#1957BF";
@@ -151,7 +155,11 @@ export function Offers({
         warn(
           e instanceof Error && e.message === "duplicate"
             ? "このチラシは取込済みです。"
-            : "処理できません。接続、形式、利用枠を確認して再試行してください。",
+            : demo
+              ? "読み取れません。端末の空き容量を確認し、もう一度お試しください。"
+              : label === "共有を確認中"
+                ? "処理できません。ファイル形式と読み取り許可を確認し、共有し直してください。"
+                : "処理できません。接続、形式、利用枠を確認して再試行してください。",
         );
       })
       .finally(() => {
@@ -192,13 +200,21 @@ export function Offers({
       } catch {
         page = { ...p, state: "failed" };
       }
-      if (active.current) await persist({ type: "page", id: d.id, index, page });
+      if (active.current) {
+        await persist({ type: "page", id: d.id, index, page });
+        if (demo && page.text) await analyze({ ...d, pages: [page] }, 0);
+      }
     }
   }
   async function analyze(d: Flyer, index: number) {
     const page = d.pages[index];
     if (!page.text || page.state === "ready" || page.state === "ended") return;
     try {
+      if (demo) {
+        const offer = offerSchema.parse(extractOffer(page.text));
+        await persist({ type: "page", id: d.id, index, page: { ...page, state: "ready", offer } });
+        return;
+      }
       await api(root, "POST", { job: page.job, text: { flyer: page.text } });
       for (let n = 0; n < 30; n++) {
         await pause();
@@ -237,6 +253,26 @@ export function Offers({
       {error && alert(error)}
     </>
   );
+  if (demo && (!doc || !source))
+    return (
+      <>
+        {info}
+        <View style={card}>
+          {note("見本チラシ", true)}
+          {note(
+            "端末で日本語を読み取り、模擬解析します。見本の購入履歴と容量あたりの価格を比べてみましょう。",
+          )}
+          {button(
+            "見本チラシを解析",
+            () =>
+              run("端末で読み取り中…", async () =>
+                load({ data: await device.sampleAsset(true), pdf: false, pages: 1 }),
+              ),
+            true,
+          )}
+        </View>
+      </>
+    );
   if (!doc || !source)
     return (
       <>
@@ -319,6 +355,7 @@ export function Offers({
   const page = doc.pages[detail],
     o = page?.offer;
   function compare(a: Offer, q: number, c = false) {
+    // Preserve the real publication window. Show the arithmetic separately after expiry.
     return compareOffer(a, rows, target, q, c, when);
   }
   if (o) {
@@ -387,6 +424,15 @@ export function Offers({
               ? `${unit}あたり 中央値${v.median.toFixed(1)}円 ・ 最安${v.min.toFixed(1)}円`
               : "比較できる履歴がありません",
           )}
+          {demo &&
+            v.price === null &&
+            o.size > 0 &&
+            o.yen > 0 &&
+            o.count === 1 &&
+            !o.unknown &&
+            note(
+              `見本の換算のみ ・ ${unit}あたり${((o.yen * (o.unit === "個" ? 1 : 100)) / o.size).toFixed(1)}円`,
+            )}
           {v.price !== null && note(`今回 ${unit}あたり${v.price.toFixed(1)}円`)}
           {v.otherSize && alert("容量違いの比較候補")}
           {v.history.slice(0, 3).map((l) => (
@@ -440,7 +486,7 @@ export function Offers({
           p.state !== "ready" && (
             <View style={card} key={p.job}>
               {note(
-                `${i + 1}ページ ・ ${p.state === "ended" ? "解析終了" : p.state === "failed" ? "失敗" : p.text ? "送信前" : "未読"}`,
+                `${i + 1}ページ ・ ${p.state === "ended" ? "解析終了" : p.state === "failed" ? "失敗" : p.text ? (demo ? "模擬解析前" : "送信前") : "未読"}`,
                 true,
               )}
               {p.state === "ended" ? (
@@ -449,8 +495,12 @@ export function Offers({
                 )
               ) : p.text ? (
                 <>
-                  {note("AI に送る内容（試験用）")}
-                  {note(p.text.join("　"))}
+                  {note(demo ? "端末内の模擬解析" : "AI に送る内容（試験用）")}
+                  {note(
+                    p.text
+                      .map((l) => l.replace(/(\d{4}\/\d\d\/\d\d)(\d\d:\d\d)/, "$1 $2"))
+                      .join("　"),
+                  )}
                   {button(
                     `${i + 1}ページを${p.state === "failed" ? "再試行" : "解析"}`,
                     () => run("解析中", () => analyze(doc, i)),
@@ -470,14 +520,16 @@ export function Offers({
       )}
       {!!ranked.length && (
         <>
-          <View style={row}>
-            {button("今日", () => next(false), !tomorrow)}
-            {button("明日 12時", () => next(true), tomorrow)}
-            {button(store || "全店舗", () => {
-              const stores = ["", ...new Set(ranked.map((x) => x.a.shop).filter(Boolean))];
-              filter(stores[(stores.indexOf(store) + 1) % stores.length]);
-            })}
-          </View>
+          {!demo && (
+            <View style={row}>
+              {button("今日", () => next(false), !tomorrow)}
+              {button("明日 12時", () => next(true), tomorrow)}
+              {button(store || "全店舗", () => {
+                const stores = ["", ...new Set(ranked.map((x) => x.a.shop).filter(Boolean))];
+                filter(stores[(stores.indexOf(store) + 1) % stores.length]);
+              })}
+            </View>
+          )}
           {note("同名別ブランドの可能性あり ・ 履歴のメーカーとJANは未登録")}
           {note(`対象 ${stamp(target)} ・ よく買う順`)}
           {ranked
@@ -540,8 +592,9 @@ export function Offers({
             onPress: () =>
               run("削除中", async () => {
                 await persist({ type: "remove", id: doc.id });
-                for (const p of doc.pages)
-                  void api(`${root}/${p.job}/cancel`, "POST").catch(() => {});
+                if (!demo)
+                  for (const p of doc.pages)
+                    void api(`${root}/${p.job}/cancel`, "POST").catch(() => {});
               }),
           },
         ]),

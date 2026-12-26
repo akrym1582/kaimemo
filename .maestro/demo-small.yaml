@@ -1,0 +1,36 @@
+appId: jp.kaimemo.demo
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "1,706 円"
+    timeout: 20000
+- assertVisible: 買い物
+- takeScreenshot: dark
+- tapOn: 買い物
+- scrollUntilVisible:
+    element: 完了
+- tapOn: 完了
+- scrollUntilVisible:
+    element: 元に戻す
+- takeScreenshot: restored
+- tapOn: 取込
+- scrollUntilVisible:
+    element: "見本は登録済み.*"
+- tapOn: ホーム
+- tapOn: 練習をリセット
+- tapOn: 実行
+- extendedWaitUntil:
+    visible: "306 円"
+    timeout: 15000
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "306 円"
+    timeout: 20000
+- takeScreenshot: reset
+- tapOn: 取込
+- scrollUntilVisible:
+    element: 見本レシートを解析
+- tapOn: 特売
+- scrollUntilVisible:
+    element: 見本チラシを解析

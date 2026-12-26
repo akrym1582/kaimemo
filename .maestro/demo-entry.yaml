@@ -1,10 +1,15 @@
 appId: jp.kaimemo.demo
 ---
-- launchApp
+- launchApp:
+    clearState: true
 - extendedWaitUntil:
     visible: "306 円"
     timeout: 20000
-- assertVisible: デモ・同期なし
+- assertVisible: "デモ・同期なし.*"
+- assertNotVisible: 家族を選ぶ・再接続
+- takeScreenshot: home
+- scrollUntilVisible:
+    element: 手入力で登録
 - tapOn: 手入力で登録
 - tapOn:
     id: shop
@@ -24,5 +29,11 @@ appId: jp.kaimemo.demo
 - scrollUntilVisible:
     element: 確定して保存
 - tapOn: 確定して保存
-- assertVisible: "800 円"
+- extendedWaitUntil:
+    visible: "1,106 円"
+    timeout: 15000
+- tapOn: 家計簿
+- assertVisible: "1,106 円"
+- scrollUntilVisible:
+    element: ".*Demo.*800 円"
 - takeScreenshot: demo-entry

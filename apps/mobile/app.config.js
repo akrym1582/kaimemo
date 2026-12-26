@@ -38,11 +38,12 @@ module.exports = () => {
   return {
     name: `kaimemo ${mode}`,
     slug: "kaimemo",
-    version: "0.1.0",
+    version: "0.2.0",
     userInterfaceStyle: "automatic",
     platforms: ["android"],
     android: {
       package: `jp.kaimemo.${mode}`,
+      versionCode: 2,
       allowBackup: false,
       intentFilters:
         mode === "demo"
@@ -57,7 +58,23 @@ module.exports = () => {
               },
             ],
       blockedPermissions: [
-        ...(mode === "demo" ? ["android.permission.CAMERA"] : []),
+        ...(mode === "demo"
+          ? [
+              "CAMERA",
+              "INTERNET",
+              "ACCESS_NETWORK_STATE",
+              "ACCESS_WIFI_STATE",
+              "SYSTEM_ALERT_WINDOW",
+              "VIBRATE",
+              "WAKE_LOCK",
+              "READ_MEDIA_IMAGES",
+              "READ_MEDIA_VIDEO",
+              "POST_NOTIFICATIONS",
+              "USE_BIOMETRIC",
+              "USE_FINGERPRINT",
+              "RECEIVE_BOOT_COMPLETED",
+            ].map((p) => `android.permission.${p}`)
+          : []),
         "android.permission.RECORD_AUDIO",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
