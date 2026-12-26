@@ -5,7 +5,8 @@ import { historySchema, type History } from "@kaimemo/contracts";
 import { per100g } from "@kaimemo/domain";
 import * as SecureStore from "expo-secure-store";
 import { atom, useAtom } from "jotai";
-import { Camera, FileText, House, NotebookText, ShoppingBag, Tag } from "lucide-react-native";
+import { tabs, icons } from "./tabs";
+import { Camera, FileText } from "lucide-react-native";
 import { useState } from "react";
 import {
   Pressable,
@@ -20,8 +21,6 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import useSWR from "swr";
 
 const demo = mode === "demo";
-const tabs = ["ホーム", "家計簿", "取込", "特売", "買い物"];
-const icons = [House, NotebookText, Camera, Tag, ShoppingBag];
 const tabAtom = atom(0);
 const milkKey = "sample.milk";
 async function history(): Promise<History> {
@@ -124,9 +123,7 @@ function Main() {
               style={styles.button}
               onPress={demo ? manual : () => setFamilyOpen(true)}
             >
-              <Text style={styles.white}>
-                {demo ? "手入力で登録" : "家族を選ぶ・再接続"}
-              </Text>
+              <Text style={styles.white}>{demo ? "手入力で登録" : "家族を選ぶ・再接続"}</Text>
             </Pressable>
             {!demo && (
               <Pressable
@@ -141,16 +138,19 @@ function Main() {
               {["レシートを撮る", "チラシを取り込む"].map((label, i) => {
                 const Icon = i === 0 ? Camera : FileText;
                 return (
-                  <View
+                  <Pressable
                     key={label}
+                    disabled={i !== 0 || demo}
+                    accessibilityRole="button"
+                    onPress={() => setFamilyOpen(true)}
                     style={[styles.action, i === 0 ? { backgroundColor: tint } : card]}
                   >
                     <Icon color={blue} />
                     <Text style={{ color: blue, fontWeight: "bold", textAlign: "center" }}>
                       {label}
                     </Text>
-                    <Text style={{ color }}>準備中</Text>
-                  </View>
+                    <Text style={{ color }}>{!demo && i === 0 ? "家族を選択" : "準備中"}</Text>
+                  </Pressable>
                 );
               })}
             </View>
@@ -245,7 +245,11 @@ function Main() {
             )}
           </>
         )}
-        <Text style={{ color }}>架空の例です。画像取込と特売は準備中です</Text>
+        <Text style={{ color }}>
+          {demo
+            ? "架空の例です。画像取込と特売は準備中です"
+            : "架空の例です。画像は家族の「取込」から選べます。"}
+        </Text>
       </ScrollView>
       <View style={[{ flexDirection: "row" }, card]}>
         {tabs.map((label, i) => {

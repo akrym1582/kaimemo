@@ -1,6 +1,7 @@
 appId: jp.kaimemo.e2e
 ---
 - tapOn: 取込
+- tapOn: 手入力で登録
 - tapOn:
     id: shop
 - inputText: StoreB

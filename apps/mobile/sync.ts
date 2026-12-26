@@ -1,3 +1,4 @@
+import { expire, confirmScan, updateScan, type EditScan } from "./scans";
 import { snapshot, type Operation } from "@kaimemo/contracts";
 import { overlay } from "@kaimemo/domain";
 import { bookFile, purgeExcept } from "./database";
@@ -13,7 +14,13 @@ export function synchronizer(
   const user = family ? identity() : null;
   let closed = false,
     tail = Promise.resolve();
-  async function run(sync: boolean, change?: Operation, resolve?: string) {
+  async function run(
+    sync: boolean,
+    change?: Operation,
+    resolve?: string,
+    edit?: EditScan,
+    job?: string,
+  ) {
     if (closed) throw new Error("Ledger closed");
     if (user && identity() !== user) throw new Reauthenticate();
     const file = await bookFile(family);
@@ -22,12 +29,18 @@ export function synchronizer(
       if (!closed) display({ ...book, queue: [...book.queue], conflicts: [...book.conflicts] });
     }
     try {
+      if (expire(book, Date.now())) {
+        await file.save();
+        publish();
+      }
+      if (edit) updateScan(book, edit);
+      if (job && change) confirmScan(book, change, job);
       if (resolve) book.conflicts = book.conflicts.filter((c) => c.op !== resolve);
       if (change) {
         if (family) book.queue.push(change);
         else book.rows = overlay(book.rows, [change]);
       }
-      if (change || resolve) await file.save();
+      if (change || resolve || edit) await file.save();
       publish();
       if (!sync || !family) return;
       const root = `/families/${family}`;
@@ -57,9 +70,15 @@ export function synchronizer(
       await file.close();
     }
   }
-  function submit(sync: boolean, change?: Operation, resolve?: string) {
+  function submit(
+    sync: boolean,
+    change?: Operation,
+    resolve?: string,
+    edit?: EditScan,
+    job?: string,
+  ) {
     const work = tail
-      .then(() => run(sync, change, resolve))
+      .then(() => run(sync, change, resolve, edit, job))
       .catch(async (e) => {
         if (e instanceof Reauthenticate || e instanceof Denied) {
           closed = true;

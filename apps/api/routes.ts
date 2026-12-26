@@ -1,3 +1,5 @@
+import { calculate } from "@kaimemo/domain";
+import { receiptRoutes } from "./jobs";
 import { operation } from "@kaimemo/contracts";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -108,7 +110,9 @@ routes.use("/v1/families/:id/*", async (c, next) => {
       c.req.method !== "GET" &&
       !(
         c.req.method === "POST" &&
-        (c.req.path.endsWith("/leave") || c.req.path.endsWith("/operations"))
+        (c.req.path.endsWith("/leave") ||
+          c.req.path.endsWith("/operations") ||
+          /^\/v1\/families\/[^/]+\/receipts(?:\/[^/]+\/cancel)?$/.test(c.req.path))
       ))
   )
     throw new HTTPException(403);
@@ -170,10 +174,30 @@ routes.get("/v1/families/:id/changes", async (c) =>
 );
 routes.post("/v1/families/:id/operations", async (c) => {
   const change = operation.parse(await c.req.json());
+  const v = change.value;
+  if (v.kind === "purchase" && v.receipt) {
+    const { lines, total } = v.receipt,
+      checked = calculate(lines);
+    if (
+      !checked ||
+      checked.total !== total ||
+      v.lines.length !== lines.length ||
+      v.lines.some(
+        (line, i) =>
+          line.yen !== checked.values[i] ||
+          line.name !== lines[i].name ||
+          line.unit !== lines[i].unit ||
+          line.size !== lines[i].size ||
+          line.quantity !== lines[i].quantity,
+      )
+    )
+      throw new HTTPException(400);
+  }
   const result = await c.env.FAMILY_DB.getByName(c.req.param("id")).apply(
     c.var.principal.sub,
     change,
   );
   return c.json(result, "error" in result ? 409 : 200);
 });
+routes.route("/v1/families/:id/receipts", receiptRoutes);
 export default routes;

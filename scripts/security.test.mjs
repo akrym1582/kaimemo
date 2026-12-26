@@ -242,3 +242,159 @@ test("real family ledger: offline replay, conflict, totals, list uniqueness and 
   await a.call(`${root}/remove`, "DELETE");
   await read(a, 403);
 });
+
+test("receipt Queue + R2 retry, owner binding, cancellation, expulsion and family deletion", async () => {
+  const [a, b, c] = await Promise.all([device(), device(), device()]);
+  for (const [client, sub] of [
+    [a, "A"],
+    [b, "B"],
+    [c, "C"],
+  ])
+    await client.login(sub);
+  const { id } = await a.call("/v1/families", "POST", { name: "Receipt" });
+  const root = `/v1/families/${id}`,
+    path = `${root}/receipts`;
+  const join = async () => b.call("/v1/accept", "POST", await a.call(`${root}/invite`, "POST"));
+  await join();
+  const job = randomUUID(),
+    text = [
+      "みどりマート",
+      "2026/12/26 09:32",
+      "牛乳500ml2個400円",
+      "値引20円",
+      "内税8%",
+      "洗剤1個200円",
+      "外税10%",
+      "合計600円",
+    ];
+  const url = `${path}/${job}`;
+  await c.call(path, "POST", { job, text }, 403);
+  await b.call(path, "POST", { job, text: ["担当者 テスト"] }, 400);
+  await b.call(path, "POST", { job, text, image: "raw" }, 400);
+  const send = () => b.call(path, "POST", { job, text });
+  const results = await Promise.all([send(), send()]);
+  assert.equal(results.filter((x) => x.created).length, 1);
+  await a.call(url, "GET", undefined, 404);
+  await a.call(`${url}/cancel`, "POST", undefined, 404);
+  await b.call(path, "POST", { job, text: ["合計100円"] }, 409);
+  let result;
+  for (let i = 0; i < 40; i++) {
+    result = await b.call(url);
+    if (result.state === "review") break;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  assert.equal(result.state, "review");
+  assert.equal(result.attempts, 2);
+  const { execFileSync } = await import("node:child_process");
+  const state = process.env.SECURITY_STATE;
+  assert.ok(state);
+  const localQuery = (command) =>
+    JSON.parse(
+      execFileSync(
+        "pnpm",
+        [
+          "--filter",
+          "@kaimemo/api",
+          "exec",
+          "wrangler",
+          "d1",
+          "execute",
+          "DB",
+          "--local",
+          "--persist-to",
+          state,
+          "--command",
+          command,
+          "--json",
+        ],
+        { encoding: "utf8", stdio: "pipe" },
+      ),
+    )[0].results;
+  const usage = localQuery(
+    "SELECT reserved,calls,input_chars,output_chars,estimated_micros FROM usage",
+  );
+  assert.equal(usage.length, 1);
+  assert.equal(usage[0].reserved, 1);
+  assert.equal(usage[0].calls, 2);
+  assert.equal(usage[0].estimated_micros, 0);
+  assert.ok(usage[0].input_chars > 0 && usage[0].output_chars > 0);
+  localQuery("UPDATE usage SET reserved=100");
+  await b.call(path, "POST", { job: randomUUID(), text }, 409);
+  await send();
+  localQuery("UPDATE usage SET reserved=1");
+  assert.equal(result.candidate.lines.length, 2);
+  assert.equal(result.candidate.total, 600);
+  assert.deepEqual(await a.call(`${root}/changes`), []);
+  const confirmed = {
+    id: randomUUID(),
+    op: randomUUID(),
+    base: 0,
+    value: {
+      kind: "purchase",
+      date: result.candidate.date,
+      shop: result.candidate.shop,
+      status: "confirmed",
+      receipt: { time: result.candidate.time, total: 600, lines: result.candidate.lines },
+      lines: result.candidate.lines.map(({ name, quantity, unit, size }, i) => ({
+        name,
+        quantity,
+        unit,
+        size,
+        yen: i ? 220 : 380,
+      })),
+    },
+  };
+  const invalid = structuredClone(confirmed);
+  invalid.value.receipt.total = 610;
+  await b.call(`${root}/operations`, "POST", invalid, 400);
+  invalid.value.receipt.total = 600;
+  invalid.value.lines[0].yen = 390;
+  await b.call(`${root}/operations`, "POST", invalid, 400);
+  for (let i = 0; i < 2; i++) await b.call(`${root}/operations`, "POST", confirmed);
+  await a.call(`${root}/operations`, "POST", { ...confirmed, op: randomUUID() }, 409);
+  assert.equal(monthly(await a.call(`${root}/changes`), "2026-12"), 600);
+  assert.equal((await send()).created, false);
+  await b.call(`${url}/cancel`, "POST");
+  assert.equal((await b.call(url)).candidate, null);
+  await b.call(path, "POST", { job, text }, 409);
+  const expired = randomUUID();
+  const stuck = randomUUID();
+  for (const key of [expired, stuck]) await b.call(path, "POST", { job: key, text });
+  localQuery(
+    `UPDATE receipt_jobs SET expires=0,attempts=0,state='queued',lease=0 WHERE job='${expired}'`,
+  );
+  localQuery(`UPDATE receipt_jobs SET state='running',lease=0,attempts=4 WHERE job='${stuck}'`);
+  const reserved = () => localQuery("SELECT reserved FROM usage")[0].reserved;
+  const before = reserved();
+  const sweep = async () => assert.ok((await fetch("https://127.0.0.1:8787/__scheduled")).ok);
+  await sweep();
+  await sweep();
+  assert.equal((await b.call(`${path}/${stuck}`)).state, "failed");
+  await b.call(`${path}/${expired}`, "GET", undefined, 404);
+  await b.call(path, "POST", { job: expired, text }, 409);
+  await b.call(path, "POST", { job, text }, 409);
+  assert.equal(reserved(), before - 1);
+  const second = randomUUID();
+  await b.call(path, "POST", { job: second, text });
+  await a.call(`${root}/members/${b.tokens.sub}`, "DELETE");
+  await b.call(`${path}/${second}`, "GET", undefined, 403);
+  await join();
+  await b.call(`${path}/${second}`, "GET", undefined, 404);
+  await b.call(path, "POST", { job: second, text }, 409);
+  const third = randomUUID();
+  await b.call(path, "POST", { job: third, text });
+  await b.call(`${path}/${third}/cancel`, "POST");
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  assert.equal((await b.call(`${path}/${third}`)).state, "cancelled");
+  const session = await device();
+  await session.login("B");
+  const pending = randomUUID();
+  await session.call(path, "POST", { job: pending, text });
+  await b.call(`${path}/${pending}`, "GET", undefined, 404);
+  const deviceId = (await session.call("/v1/me")).device;
+  await b.call(`/v1/devices/${deviceId}`, "DELETE");
+  await session.call(`${path}/${pending}`, "GET", undefined, 401);
+  await b.call(path, "POST", { job: randomUUID(), text });
+  await a.call(`${root}/remove`, "DELETE");
+  await b.call(url, "GET", undefined, 403);
+});

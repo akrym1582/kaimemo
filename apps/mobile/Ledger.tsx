@@ -1,3 +1,5 @@
+import { Receipt } from "./Receipt";
+import { tabs, icons } from "./tabs";
 import { operation, type Entry, type Row, type Operation, type Purchase } from "@kaimemo/contracts";
 import { amount, monthly, overlay, prices, productKey, tokyoMonth } from "@kaimemo/domain";
 import { randomUUID } from "expo-crypto";
@@ -7,6 +9,7 @@ import {
   AppState,
   BackHandler,
   Pressable,
+  Image,
   ScrollView,
   StatusBar,
   Text,
@@ -82,7 +85,10 @@ export function Ledger({ family, name, start, close }: Props) {
     },
   );
   const [draft, set] = useState(() => (start ? form() : undefined));
+  const [existing, editing] = useState<Row>();
+  const [detail, view] = useState<string>();
   const [month, select] = useState(() => tokyoMonth(new Date()));
+  const [cameraStart, camera] = useState(false);
   const [tab, go] = useState("ホーム");
   const [filter, search] = useState("");
   const [item, itemName] = useState("");
@@ -114,7 +120,8 @@ export function Ledger({ family, name, start, close }: Props) {
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (!lock.current) {
-        if (draft && !blocked) set(undefined);
+        if (existing && !blocked) editing(undefined);
+        else if (draft && !blocked) set(undefined);
         else void leave();
       }
       return true;
@@ -203,7 +210,7 @@ export function Ledger({ family, name, start, close }: Props) {
       { text: "実行", onPress: fn },
     ]);
   }
-  async function save(id: string, base: number, value: unknown, resolve?: string) {
+  async function save(id: string, base: number, value: unknown, resolve?: string, job?: string) {
     if (lock.current) return;
     const parsed = operation.safeParse({ op: randomUUID(), id, base, value });
     if (!parsed.success) {
@@ -232,10 +239,11 @@ export function Ledger({ family, name, start, close }: Props) {
     lock.current = true;
     saving(true);
     try {
-      await worker.submit(false, change, resolve);
+      await worker.submit(false, change, resolve, undefined, job);
       if (change.value.kind === "purchase") {
         select(change.value.date.slice(0, 7));
         set(undefined);
+        editing(undefined);
         go("ホーム");
       } else {
         itemName("");
@@ -318,14 +326,20 @@ export function Ledger({ family, name, start, close }: Props) {
       <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
       <ScrollView
         ref={scroll}
-        key={draft ? "form" : tab}
+        key={existing ? "receipt" : draft ? "form" : tab}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ gap: 14, padding: 16, paddingBottom: 48 }}
       >
         <View style={rowStyle}>
           <Text style={title}>{draft ? "手入力" : name}</Text>
-          {action(draft && !blocked ? "入力をやめる" : family ? "家族を切替" : "見本に戻る", () =>
-            draft && !blocked ? set(undefined) : leave(),
+          {action(
+            (draft || existing) && !blocked ? "入力をやめる" : family ? "家族を切替" : "見本に戻る",
+            () =>
+              existing && !blocked
+                ? editing(undefined)
+                : draft && !blocked
+                  ? set(undefined)
+                  : leave(),
           )}
         </View>
         {blocked ? (
@@ -358,7 +372,19 @@ export function Ledger({ family, name, start, close }: Props) {
             )}
             {error && note("更新できません。接続と端末の空き容量を確認してください。")}
             {book?.conflicts.map(conflict)}
-            {draft ? (
+            {existing && book ? (
+              <Receipt
+                existing={existing}
+                family={family}
+                rows={rows}
+                cameraStart={false}
+                manual={() => set(form())}
+                top={() => scroll.current?.scrollTo({ y: 0 })}
+                persist={(edit) => worker.submit(false, undefined, undefined, edit)}
+                refresh={() => mutate()}
+                confirm={(id, value) => save(id, existing.version, value)}
+              />
+            ) : draft ? (
               <>
                 <View style={card}>
                   {field(
@@ -422,6 +448,20 @@ export function Ledger({ family, name, start, close }: Props) {
             ) : (
               book && (
                 <>
+                  {tab === "取込" && (
+                    <Receipt
+                      key={book.scan?.job ?? "empty"}
+                      family={family}
+                      rows={rows}
+                      scan={book.scan}
+                      cameraStart={cameraStart}
+                      manual={() => set(form())}
+                      top={() => scroll.current?.scrollTo({ y: 0 })}
+                      persist={(edit) => worker.submit(false, undefined, undefined, edit)}
+                      confirm={(id, value, job) => save(id, 0, value, undefined, job)}
+                      refresh={() => mutate()}
+                    />
+                  )}
                   {(tab === "ホーム" || tab === "家計簿") && (
                     <>
                       <View style={{ ...card, backgroundColor: "#1957BF" }}>
@@ -441,6 +481,18 @@ export function Ledger({ family, name, start, close }: Props) {
                           件 ・ 取消分は除外
                         </Text>
                       </View>
+                      {family && (
+                        <View style={rowStyle}>
+                          {action(book.scan ? "未確定のレシート" : "レシートを撮る", () => {
+                            camera(!book.scan);
+                            go("取込");
+                          })}
+                          {action("画像・取込", () => {
+                            camera(false);
+                            go("取込");
+                          })}
+                        </View>
+                      )}
                       {action("手入力で登録", () => set(form()), "main")}
                       <View style={rowStyle}>
                         {action("前月", () => changeMonth(-1))}
@@ -467,9 +519,73 @@ export function Ledger({ family, name, start, close }: Props) {
                                   {l.name} ×{l.quantity}　{money(l.yen)}
                                 </Text>
                               ))}
+                              {book.originals
+                                ?.filter((o) => o.id === id && o.expires > Date.now())
+                                .map((o) => (
+                                  <View key={o.id} style={{ gap: 10 }}>
+                                    {action(
+                                      detail === id ? "原本を閉じる" : "原本・初回候補を見る",
+                                      () => view(detail === id ? undefined : id),
+                                    )}
+                                    {detail === id && (
+                                      <>
+                                        {note("この端末のみ ・ 家族には共有されません")}
+                                        {note(`保存期限 ${new Date(o.expires).toLocaleString()}`)}
+                                        <Image
+                                          accessibilityLabel="保存した原画像"
+                                          source={{ uri: `data:image/jpeg;base64,${o.image}` }}
+                                          resizeMode="contain"
+                                          style={{ height: 330 }}
+                                        />
+                                        {note("OCR 原文")}
+                                        {note(o.raw)}
+                                        {o.initial && (
+                                          <>
+                                            {note(`初回候補 ・ ${o.initial.confidence}`)}
+                                            {note(
+                                              [
+                                                o.initial.shop,
+                                                o.initial.date,
+                                                o.initial.time,
+                                                `${o.initial.total ?? "不明"}円`,
+                                              ].join(" "),
+                                            )}
+                                            {o.initial.lines.map((l, i) => (
+                                              <Text key={String(i)} style={{ color: ink }}>
+                                                {l.name} {l.size}
+                                                {l.unit} ×{l.quantity} {l.gross}円 値引{l.discount}
+                                                円 {l.tax}
+                                                {l.rate}%
+                                              </Text>
+                                            ))}
+                                          </>
+                                        )}
+                                        {action(
+                                          "端末の原本と候補を削除",
+                                          () =>
+                                            ask(
+                                              "購入は残して原本と候補を削除",
+                                              () =>
+                                                void worker
+                                                  .submit(false, undefined, undefined, {
+                                                    type: "erase",
+                                                    id,
+                                                  })
+                                                  .catch(() => Alert.alert("削除できません")),
+                                            ),
+                                          "danger",
+                                        )}
+                                      </>
+                                    )}
+                                  </View>
+                                ))}
                               {v.status !== "cancelled" && (
                                 <View style={rowStyle}>
-                                  {action("編集", () => set(form({ id, value: v, version })))}
+                                  {action("編集", () =>
+                                    v.receipt
+                                      ? editing({ id, value: v, version })
+                                      : set(form({ id, value: v, version })),
+                                  )}
                                   {action(
                                     "購入を取消",
                                     () =>
@@ -554,24 +670,38 @@ export function Ledger({ family, name, start, close }: Props) {
           </>
         )}
       </ScrollView>
-      {!draft && !blocked && (
+      {!draft && !existing && !blocked && (
         <View style={{ flexDirection: "row", backgroundColor: card.backgroundColor }}>
-          {["ホーム", "家計簿", "取込", "履歴", "買い物"].map((label) => (
-            <Pressable
-              accessibilityRole="tab"
-              key={label}
-              style={{
-                flex: 1,
-                minHeight: 58,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: tab === label ? (dark ? "#233E69" : "#E1EEFF") : undefined,
-              }}
-              onPress={() => (label === "取込" ? set(form()) : go(label))}
-            >
-              <Text style={{ color: tab === label ? blue : ink, fontWeight: "bold" }}>{label}</Text>
-            </Pressable>
-          ))}
+          {tabs.map((label, index) => {
+            const Icon = icons[index];
+            const active = label === tab || (tab === "履歴" && label === "家計簿");
+            return (
+              <Pressable
+                accessibilityRole="tab"
+                key={label}
+                accessibilityLabel={label === "特売" ? "特売 準備中" : label}
+                disabled={label === "特売" || busy}
+                accessibilityState={{ disabled: label === "特売" || busy, selected: active }}
+                style={{
+                  opacity: label === "特売" ? 0.5 : 1,
+                  flex: 1,
+                  minHeight: 58,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: active ? (dark ? "#233E69" : "#E1EEFF") : undefined,
+                }}
+                onPress={() => {
+                  camera(false);
+                  go(label);
+                }}
+              >
+                <Icon size={22} color={active ? blue : ink} />
+                <Text style={{ color: active ? blue : ink, fontWeight: "bold", fontSize: 12 }}>
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
       )}
     </SafeAreaView>

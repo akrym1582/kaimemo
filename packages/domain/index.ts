@@ -51,3 +51,4 @@ export function overlay(rows: Row[], queue: Operation[]) {
   for (const op of queue) result.set(op.id, { id: op.id, value: op.value, version: op.base + 1 });
   return Array.from(result.values());
 }
+export * from "./receipt.ts";

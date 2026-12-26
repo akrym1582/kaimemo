@@ -1,0 +1,31 @@
+appId: jp.kaimemo.e2e
+---
+- tapOn: 画像を選択
+- extendedWaitUntil:
+    visible: ".*Receipt.*"
+    timeout: 15000
+- takeScreenshot: picker
+# DocumentsUI labels the expand icon with the filename. Select the only
+# thumbnail itself on the clean API 35 device, away from that icon.
+- tapOn:
+    point: "15%,33%"
+- extendedWaitUntil:
+    visible: 原画像・OCR原文を見る
+    timeout: 50000
+- takeScreenshot: masked
+- tapOn: 原画像・OCR原文を見る
+- scrollUntilVisible:
+    element: 端末の日本語 OCR 原文
+- takeScreenshot: original
+- swipe:
+    direction: UP
+    duration: 500
+- takeScreenshot: recognized
+- scrollUntilVisible:
+    element: AIで候補を作成
+- tapOn: AIで候補を作成
+- extendedWaitUntil:
+    visible: "AIに接続できません.*"
+    timeout: 25000
+- takeScreenshot: ai-offline
+- stopApp
