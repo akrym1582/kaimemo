@@ -40,6 +40,10 @@ if [[ $mode == e2e ]]; then
  banner='ローカル試験・同期なし'
 else
  apk=preview/kaimemo.apk
+ "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml > "$out/manifest-check.tmp"
+ if grep -Fq 'android.intent.action.SEND"' "$out/manifest-check.tmp"; then exit 1; fi
+ echo "Demo has no SEND filter" > "$out/share-check.txt"
+ rm "$out/manifest-check.tmp"
  banner='デモ・同期なし'
 fi
 adb install "$apk"
@@ -125,13 +129,30 @@ if [[ $mode == e2e ]]; then
  (cd "$project" && bash scripts/share/build.sh)
  adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
  cp "$project"/fixtures/Flyer.{png,pdf} "$out/"
- adb shell am start -W -n jp.kaimemo.fixture/.Sender --es kind pdf
+ run_flow share-open
+ share_file(){
+   adb shell am start -W -n jp.kaimemo.fixture/.Sender --es kind "$1"
+ }
+ share_file png
+ run_flow share-cancel
+ share_file pdf
  run_flow flyer-read
  adb reverse --remove tcp:8787
  run_flow flyer-offline
  adb reverse tcp:8787 tcp:8787
  run_flow flyer-retry
- adb shell am start -W -n jp.kaimemo.fixture/.Sender --es kind png
+ adb shell pkill -INT screenrecord || true
+ sleep 2
+ adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
+ for kind in mime denied mismatch;do
+   share_file "$kind"
+   run_flow share-invalid
+   cp share-invalid.xml "share-$kind.xml"
+   adb exec-out screencap -p > "share-$kind.png"
+   adb shell am force-stop jp.kaimemo.e2e
+ done
+ rm share-invalid.xml
+ share_file png
  run_flow flyer-image
  for screenshot in set-offer one-item flyer-image flyer-duplicate;do test -s "$screenshot.png";done
  NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" flyer >> ledger.txt

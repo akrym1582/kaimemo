@@ -55,3 +55,29 @@ test("3ページ、2ページだけ失敗して再起動、再試行、削除後
   assert.equal(book.flyer, undefined);
   assert.throws(() => editFlyer(book, { ...load, data: "x".repeat(5600001) }));
 });
+test("失効した1ページの再投入と遅延上書きを止め、他ページは継続", () => {
+  const book: Book = { rows: [], queue: [], conflicts: [] };
+  const doc = record();
+  editFlyer(book, { type: "import", doc, data: "pdf" });
+  const page = { ...doc.pages[1], state: "ended" as const };
+  editFlyer(book, { type: "page", index: 1, id: doc.id, page });
+  for (const state of ["failed", "read", "ready"] as const)
+    assert.throws(() =>
+      editFlyer(book, {
+        type: "page",
+        index: 1,
+        id: doc.id,
+        page: { ...page, state, offer: extractOffer(["牛乳"]) },
+      }),
+    );
+  editFlyer(book, {
+    type: "page",
+    index: 0,
+    id: doc.id,
+    page: { ...doc.pages[0], state: "ready", offer: extractOffer(["牛乳"]) },
+  });
+  assert.deepEqual(
+    book.flyer?.pages.map((p) => p.state),
+    ["ready", "ended", "read"],
+  );
+});

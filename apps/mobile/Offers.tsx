@@ -1,3 +1,4 @@
+import { useShare } from "./share";
 import { offerSchema, type Flyer, type Row, type Offer } from "@kaimemo/contracts";
 import { allowedFlyer, compareOffer, japanTime, matchKey } from "@kaimemo/domain";
 import { useEffect, useRef, useState } from "react";
@@ -6,15 +7,13 @@ import { CameraView, useCameraPermissions } from "expo-camera";
 import { requireNativeModule } from "expo";
 import * as Crypto from "expo-crypto";
 import type { FlyerEdit } from "./flyers";
-import { api, Denied, Reauthenticate } from "./session";
+import { api, Denied, Reauthenticate, Conflict, Missing } from "./session";
 
 type Source = { data: string; pdf: boolean; pages: number };
 type Pixels = { image: string; raw: string; positions: string };
 const device = requireNativeModule<{
-  hasShare(): boolean;
-  clearShare(): boolean;
   pickReceipt(flyer: boolean): Promise<string | null>;
-  flyerSource(uri: string | null): Promise<Source>;
+  flyerSource(uri: string | null, version: number): Promise<Source>;
   flyerPage(data: string, pdf: boolean, index: number): Promise<Pixels>;
   scanPhoto(photo: unknown): Promise<Pixels>;
 }>("KaimemoDevice");
@@ -55,7 +54,8 @@ export function Offers({
   const row = { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" } as const;
   const [busy, progress] = useState(""),
     [error, warn] = useState(""),
-    [shared, share] = useState(() => device.hasShare());
+    { version, cancel } = useShare();
+  const shared = version > 0;
   const [camera, open] = useState(false),
     [ready, setReady] = useState(false),
     [permission, request] = useCameraPermissions();
@@ -84,7 +84,6 @@ export function Offers({
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") {
-        share(device.hasShare());
         setWhen(japanTime());
       }
     });
@@ -159,7 +158,7 @@ export function Offers({
         lock.current = false;
         if (active.current) {
           progress("");
-          share(device.hasShare());
+
           top();
         }
       });
@@ -199,7 +198,7 @@ export function Offers({
   }
   async function analyze(d: Flyer, index: number) {
     const page = d.pages[index];
-    if (!page.text || page.state === "ready") return;
+    if (!page.text || page.state === "ready" || page.state === "ended") return;
     try {
       await api(root, "POST", { job: page.job, text: { flyer: page.text } });
       for (let n = 0; n < 30; n++) {
@@ -216,13 +215,20 @@ export function Offers({
             });
           return;
         }
-        if (["cancelled", "failed"].includes(result.state)) break;
+        if (["cancelled", "failed"].includes(result.state)) throw new Missing();
       }
       throw Error();
     } catch (e) {
       if (e instanceof Reauthenticate || e instanceof Denied) throw e;
+      const ended = e instanceof Missing || e instanceof Conflict;
       if (active.current)
-        await persist({ type: "page", id: d.id, index, page: { ...page, state: "failed" } });
+        await persist({
+          type: "page",
+          id: d.id,
+          index,
+          page: { ...page, state: ended ? "ended" : "failed" },
+        });
+      if (ended) return;
       throw e;
     }
   }
@@ -239,15 +245,14 @@ export function Offers({
         {info}
         {shared && (
           <View style={card}>
-            {alert("共有されたファイルがあります。表示中の家族で取り込みます。")}
+            {alert("共有されたファイルがあります。最新の1件をこの家族で取り込みます。")}
             {button(
               "共有チラシを開く",
-              () => run("共有を確認中", async () => load(await device.flyerSource(null))),
+              () => run("共有を確認中", async () => load(await device.flyerSource(null, version))),
               true,
             )}
             {button("共有を取り消す", () => {
-              device.clearShare();
-              share(false);
+              cancel();
             })}
           </View>
         )}
@@ -292,7 +297,7 @@ export function Offers({
                 () =>
                   run("ファイルを確認中", async () => {
                     const uri = await device.pickReceipt(true);
-                    if (uri && active.current) await load(await device.flyerSource(uri));
+                    if (uri && active.current) await load(await device.flyerSource(uri, 0));
                   }),
                 true,
               )}
@@ -367,14 +372,17 @@ export function Offers({
           {v.difference !== null &&
             note(
               v.difference > 0
-                ? `予想 ${Math.floor(v.difference + 1e-7)}円お得`
+                ? v.reference
+                  ? `参考差額 ${Math.floor(v.difference + 1e-7)}円`
+                  : `予想 ${Math.floor(v.difference + 1e-7)}円お得`
                 : "普段より割安ではありません",
-              true,
+              !v.reference,
             )}
         </View>
         <View style={card}>
           {note("普段の価格の根拠", true)}
-          {note(`直近90日 ・ ${v.n}件 ${v.n < 3 ? "参考値" : ""}`)}
+          {note("履歴にメーカー・JANがなく、同名の別ブランドを含む可能性があります。")}
+          {note(`直近90日 ・ ${v.n}件 ${v.reference ? "参考値" : ""}`)}
           {note(
             v.median > 0
               ? `${unit}あたり 中央値${v.median.toFixed(1)}円 ・ 最安${v.min.toFixed(1)}円`
@@ -405,6 +413,7 @@ export function Offers({
             />
           </View>
         )}
+        {note("リストには商品名と数量のみ追加します。価格や条件は引き継ぎません。")}
         {exists ? null : o.name && button("買い物リストに追加", () => add(o.name, qty), true)}
       </>
     );
@@ -421,8 +430,7 @@ export function Offers({
         <>
           {alert("別の共有があります。現在の原本を削除するまで取り込みません。")}
           {button("共有を取り消す", () => {
-            device.clearShare();
-            share(false);
+            cancel();
           })}
         </>
       )}
@@ -431,10 +439,14 @@ export function Offers({
           p.state !== "ready" && (
             <View style={card} key={p.job}>
               {note(
-                `${i + 1}ページ ・ ${p.state === "failed" ? "失敗" : p.text ? "送信前" : "未読"}`,
+                `${i + 1}ページ ・ ${p.state === "ended" ? "解析終了" : p.state === "failed" ? "失敗" : p.text ? "送信前" : "未読"}`,
                 true,
               )}
-              {p.text ? (
+              {p.state === "ended" ? (
+                alert(
+                  "期限切れ・試行上限・利用枠などで終了しました。他のページはそのまま使えます。",
+                )
+              ) : p.text ? (
                 <>
                   {note("AI に送る内容（試験用）")}
                   {note(p.text.join("　"))}
@@ -465,6 +477,7 @@ export function Offers({
               filter(stores[(stores.indexOf(store) + 1) % stores.length]);
             })}
           </View>
+          {note("同名別ブランドの可能性あり ・ 履歴のメーカーとJANは未登録")}
           {note(`対象 ${stamp(target)} ・ よく買う順`)}
           {ranked
             .filter((x) => !store || x.a.shop === store)
@@ -495,7 +508,9 @@ export function Offers({
                   {note(`${a.name || "要確認"} ${a.size || "?"}${a.unit}`, true)}
                   <Text style={{ color: blue, fontSize: 20, fontWeight: "bold" }}>{price(a)}</Text>
                 </View>
-                {note(`${a.shop} ・ 購入${v.n}回 ・ ${i + 1}ページ`)}
+                {note(
+                  `${a.shop} ・ 購入${v.n}回${v.reference ? "（参考）" : ""} ・ ${i + 1}ページ`,
+                )}
                 {note(`${stamp(a.start)} 〜 ${stamp(a.end)}`)}
                 {a.unknown
                   ? alert("条件要確認")
@@ -507,7 +522,9 @@ export function Offers({
                           v.difference === null
                             ? "履歴不足"
                             : v.difference > 0
-                              ? `予想 ${Math.floor(v.difference + 1e-7)}円お得`
+                              ? v.reference
+                                ? `参考差額 ${Math.floor(v.difference + 1e-7)}円`
+                                : `予想 ${Math.floor(v.difference + 1e-7)}円お得`
                               : "割安ではありません",
                         )}
               </Pressable>

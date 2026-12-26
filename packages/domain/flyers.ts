@@ -28,9 +28,10 @@ export function extractOffer(lines: string[]): Offer {
   const size = (Number.parseInt(spec, 10) || 0) * (/kg$|L$/.test(spec) ? 1000 : 1);
   const yen = Number(one(/^税込/).slice(2, -1));
   const count = Number.parseInt(one(/点セット$/), 10) || 1;
-  function stamp(re: RegExp, last = false) {
+  function stamp(re: RegExp) {
     const v = one(re).slice(2).replaceAll("/", "-");
-    const iso = `${v.slice(0, 10)}T${v.slice(10) || (last ? "23:59" : "00:00")}`;
+    if (v.length !== 15) unknown = true;
+    const iso = `${v.slice(0, 10)}T${v.slice(10)}`;
     if (
       !Number.isFinite(Date.parse(`${iso}Z`)) ||
       new Date(`${iso}Z`).toISOString().slice(0, 16) !== iso
@@ -42,11 +43,12 @@ export function extractOffer(lines: string[]): Offer {
   }
   const published = stamp(/^掲載/),
     start = stamp(/^開始/),
-    end = stamp(/^終了/, true);
+    end = stamp(/^終了/);
   const conditions = lines.filter((l) => /限定$|以上$|必須$|まで$|条件なし/.test(l));
   if (
     !conditions.length ||
     (conditions.includes("条件なし") && conditions.length > 1) ||
+    published > end ||
     start > end ||
     !yen ||
     conditions.some((l) => l.endsWith("まで") && Number.parseInt(l, 10) < count)
@@ -83,6 +85,8 @@ export function compareOffer(
     .slice(0, 10);
   const day = target.slice(0, 10);
   const eligible =
+    !!o.published &&
+    o.published <= now &&
     !!o.start &&
     !!o.end &&
     target >= o.start &&
@@ -121,6 +125,7 @@ export function compareOffer(
     min: values[0],
     price,
     difference,
+    reference: n < 3 || history.some((l) => l.size !== o.size),
     otherSize: history.some((l) => l.size !== o.size),
     score:
       (eligible && !o.unknown ? 1000 : 0) +

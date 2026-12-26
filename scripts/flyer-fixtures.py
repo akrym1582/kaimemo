@@ -13,7 +13,7 @@ pdf = canvas.Canvas("fixtures/Flyer.pdf",pagesize=(550,780),invariant=True)
 for i, example in enumerate(examples):
     args=["convert","-size","1100x1560","xc:white","-fill","#e1eeff","-draw","rectangle 0,0 1100,142",
           "-font","/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"]
-    for n,line in enumerate(example+["掲載2026/12/01","開始2026/12/01","終了2027/01/31"]):
+    for n,line in enumerate(example+["掲載2026/12/01 08:00","開始2026/12/01 09:00","終了2027/01/31 23:59"]):
         args+=["-fill","#1957bf" if n==0 else "#a63d08" if n==4 else "#132848",
                "-pointsize","77" if n in [2,4] else "61","-annotate",f"+90+{105+125*n}",line]
     png=run(args+["-strip","-depth","8","png:-"],capture_output=True,check=True).stdout

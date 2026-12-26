@@ -4,7 +4,7 @@ import { allowedFlyer, compareOffer, extractOffer } from "./flyers.ts";
 import type { Row } from "../contracts/index.ts";
 const stamp = "2026-12-26T13:00";
 const text =
-  "みどりマート\n北の牧場\nヨーグルト\n350g\n税込148円\n1点セット\n掲載2026/12/25 09:00\n開始2026/12/26\n終了2026/12/27\n条件なし";
+  "みどりマート\n北の牧場\nヨーグルト\n350g\n税込148円\n1点セット\n掲載2026/12/25 09:00\n開始2026/12/2600:00\n終了2026/12/2723:59\n条件なし";
 const ad = extractOffer(allowedFlyer(text, "10,20,30").text);
 function history(name: string, size: number, unit: "個" | "g", ...values: number[]): Row[] {
   return values.map((yen) => ({
@@ -62,4 +62,17 @@ test("個人情報・未知の条件を送らず位置と要確認を残す", ()
   assert.equal(v.position, 31);
   assert.ok(!v.text.join().includes("123456"));
   assert.ok(extractOffer(v.text).unknown);
+});
+test("掲載前・時刻欠落・条件不明・無効日付では割安を断定しない", () => {
+  const rows = history("ヨーグルト", 400, "g", 220, 220, 220);
+  assert.ok(compareOffer(ad, rows, stamp, 1, false, stamp).reference);
+  for (const modified of [
+    text.replace("2026/12/25 09:00", "2026/12/26 14:00"),
+    text.replace("23:59", ""),
+    text.replace("条件なし", "不明"),
+    text.replace("2026/12/25", "2026/02/31"),
+  ]) {
+    const x = extractOffer(allowedFlyer(modified, "").text);
+    assert.equal(compareOffer(x, rows, stamp, 1, true, stamp).difference, null);
+  }
 });

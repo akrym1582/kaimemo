@@ -123,7 +123,7 @@ export const offerSchema = z.strictObject({
 export type Offer = z.infer<typeof offerSchema>;
 export const flyerPage = z.strictObject({
   job: z.uuid(),
-  state: z.enum(["pending", "failed", "read", "ready"]),
+  state: z.enum(["pending", "failed", "read", "ready", "ended"]),
   text: z.array(adLine).max(36).optional(),
   position: z.int().min(0).max(100).optional(),
   offer: offerSchema.optional(),

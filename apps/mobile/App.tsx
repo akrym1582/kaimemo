@@ -1,4 +1,4 @@
-import { requireNativeModule } from "expo";
+import { useShare } from "./share";
 import { Ledger } from "./Ledger";
 import { mode } from "./mode";
 import { FamilyPanel } from "./Family";
@@ -8,9 +8,8 @@ import * as SecureStore from "expo-secure-store";
 import { atom, useAtom } from "jotai";
 import { tabs, icons } from "./tabs";
 import { Camera, FileText } from "lucide-react-native";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
-  AppState,
   Pressable,
   ScrollView,
   StatusBar,
@@ -41,17 +40,8 @@ async function history(): Promise<History> {
     clearTimeout(timeout);
   }
 }
-const receiver = requireNativeModule<{ hasShare(): boolean; clearShare(): boolean }>(
-  "KaimemoDevice",
-);
 function Main() {
-  const [shared, setShared] = useState(() => !demo && receiver.hasShare());
-  useEffect(() => {
-    const listener = AppState.addEventListener("change", (state) => {
-      if (state === "active") setShared(!demo && receiver.hasShare());
-    });
-    return () => listener.remove();
-  }, []);
+  const { version, cancel } = useShare();
   const dark = useColorScheme() === "dark";
   const color = dark ? "#EDF4FF" : "#132848";
   const blue = dark ? "#A2CAFF" : "#1957BF";
@@ -103,16 +93,16 @@ function Main() {
             {demo ? "デモ・同期なし" : "ローカル試験・同期なし"}
           </Text>
         </View>
-        {shared && receiver.hasShare() && (
+        {version > 0 && (
           <View style={[styles.panel, card]}>
             <Text style={{ color }}>
-              共有チラシが届きました。家族を選び、家計簿の「特売」で開いてください。まだ送信していません。
+              {version > 1 ? "新しい共有チラシが届きました。" : "共有チラシが届きました。"}
+              家族を選び、家計簿の「特売」で開いてください。まだ送信していません。
             </Text>
             <Pressable
               style={[styles.button, { backgroundColor: tint }]}
               onPress={() => {
-                receiver.clearShare();
-                setShared(false);
+                cancel();
               }}
             >
               <Text style={{ color: blue }}>共有を取り消す</Text>

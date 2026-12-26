@@ -1,0 +1,5 @@
+appId: jp.kaimemo.e2e
+---
+- launchApp
+- assertVisible: 家族を選ぶ・再接続
+- assertNotVisible: 共有を取り消す

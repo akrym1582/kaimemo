@@ -28,6 +28,7 @@ import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 
 class DeviceModule : Module() {
+  @Volatile private var sequence=1
   private var picker: Promise? = null
   private val alias = "kaimemo.dpop.v1"
   private fun store() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -58,21 +59,36 @@ class DeviceModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("KaimemoDevice")
-    OnNewIntent { intent -> if(intent.action==Intent.ACTION_SEND) appContext.currentActivity?.intent = intent }
-    Function("hasShare") { appContext.currentActivity?.intent?.action == Intent.ACTION_SEND }
-    Function("clearShare") {
+    Events("onShare")
+    OnNewIntent { intent ->
+      if(intent.action==Intent.ACTION_SEND){
+        appContext.currentActivity?.intent=intent
+        sequence++
+        sendEvent("onShare")
+      }
+    }
+    Function("shareVersion") {
+      if(appContext.currentActivity?.intent?.action==Intent.ACTION_SEND) sequence else 0
+    }
+    Function("clearShare") { expected:Int ->
       val activity=appContext.currentActivity
-      if(activity?.intent?.action==Intent.ACTION_SEND) activity.intent=Intent()
+      if(activity?.intent?.action==Intent.ACTION_SEND && expected==sequence){
+        activity.intent=Intent()
+        sendEvent("onShare")
+      }
       true
     }
-    AsyncFunction("flyerSource") Coroutine { selected:String? ->
+    AsyncFunction("flyerSource") Coroutine { selected:String?, expected:Int ->
       val activity=requireNotNull(appContext.currentActivity)
       val share = if(selected==null) withContext(Dispatchers.Main){
         val incoming=activity.intent
-        require(incoming.action==Intent.ACTION_SEND)
+        require(incoming.action==Intent.ACTION_SEND && expected==sequence)
         activity.intent=Intent()
+        sendEvent("onShare")
         require(incoming.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
         require(incoming.type!=null && (incoming.clipData?.itemCount ?: 1)==1)
+        val stream=requireNotNull(incoming.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM))
+        incoming.clipData?.let { require(it.getItemAt(0).uri==stream) }
         incoming
       } else null
       val uri=if(share!=null) requireNotNull(share.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)) else android.net.Uri.parse(requireNotNull(selected))

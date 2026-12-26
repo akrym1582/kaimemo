@@ -11,10 +11,13 @@ import java.io.*;
 public class Sender extends Activity {
   protected void onCreate(Bundle state) {
     super.onCreate(state);
+    String kind=getIntent().getStringExtra("kind");
     Uri uri=Uri.parse("content://jp.kaimemo.fixture.docs/"+("png".equals(getIntent().getStringExtra("kind"))?"Flyer.png":"Flyer.pdf"));
     Intent intent=new Intent(Intent.ACTION_SEND).setPackage("jp.kaimemo.e2e")
-        .setType(getContentResolver().getType(uri)).putExtra(Intent.EXTRA_STREAM,uri)
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        .setType("mime".equals(kind)?"image/jpeg":getContentResolver().getType(uri)).putExtra(Intent.EXTRA_STREAM,uri)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    if(!"denied".equals(kind))intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    if("mismatch".equals(kind))uri=Uri.parse("content://jp.kaimemo.fixture.docs/Flyer.png");
     intent.setClipData(ClipData.newUri(getContentResolver(),"synthetic",uri));
     startActivity(intent);
     finish();

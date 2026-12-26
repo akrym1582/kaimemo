@@ -20,7 +20,13 @@ export function editFlyer(book: Book, edit: FlyerEdit) {
     return;
   }
   const page = doc.pages[edit.index];
-  if (!page || page.job !== edit.page.job || page.state === "ready" || doc.expires <= Date.now())
+  if (
+    !page ||
+    page.job !== edit.page.job ||
+    page.state === "ready" ||
+    page.state === "ended" ||
+    doc.expires <= Date.now()
+  )
     throw Error("Stale result");
   if (edit.page.state === "ready" && (!page.text || !edit.page.offer)) throw Error("Missing input");
   book.flyer = { ...doc, pages: doc.pages.map((p, i) => (i === edit.index ? edit.page : p)) };
