@@ -1,3 +1,4 @@
+import { useShare } from "./share";
 import { Offers } from "./Offers";
 import { Receipt } from "./Receipt";
 import { tabs, icons } from "./tabs";
@@ -48,6 +49,7 @@ const numeric = (s: string) =>
   /^\d+$/.test(s.normalize("NFKC")) ? Number(s.normalize("NFKC")) : NaN;
 type Props = { family: string | null; name: string; start: boolean; close: () => void };
 export function Ledger({ family, name, start, close }: Props) {
+  const incoming = useShare();
   const dark = useColorScheme() === "dark";
   const ink = dark ? "#EDF4FF" : "#132848",
     bg = dark ? "#0D1D33" : "#F5F8FE",
@@ -373,6 +375,16 @@ export function Ledger({ family, name, start, close }: Props) {
               </View>
             )}
             {error && note("更新できません。接続と端末の空き容量を確認してください。")}
+            {!!incoming.version && tab !== "特売" && (
+              <View style={card}>
+                {note(
+                  family
+                    ? "新しい共有チラシがあります。家族名を確認し「特売」で開いてください。"
+                    : "練習用には取り込めません。家族を選択してください。",
+                )}
+                {action("共有を取り消す", incoming.cancel)}
+              </View>
+            )}
             {book?.conflicts.map(conflict)}
             {existing && book ? (
               <Receipt

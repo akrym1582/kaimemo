@@ -24,10 +24,19 @@ appId: jp.kaimemo.e2e
 - tapOn:
     id: offer0
 - takeScreenshot: offer-detail
+- runFlow:
+    when:
+      true: ${COMPARISON != "今回 100gあたり42.3円"}
+    commands:
+      - assertVisible: "${COMPARISON}"
 - scrollUntilVisible:
     element: ".*中央値39.5円.*"
-- scrollUntilVisible:
-    element: "今回 100gあたり42.3円"
+- runFlow:
+    when:
+      true: ${COMPARISON == "今回 100gあたり42.3円"}
+    commands:
+      - scrollUntilVisible:
+          element: "${COMPARISON}"
 - takeScreenshot: unit-price
 - scrollUntilVisible:
     element: "元ページを見る.*"
@@ -56,6 +65,7 @@ appId: jp.kaimemo.e2e
 - tapOn:
     id: offer1
 - assertVisible: ".*2点で350円"
+- assertVisible: "${SAVINGS}"
 - takeScreenshot: set-offer
 - tapOn: 1点
 - assertVisible: 単品価格は別途確認してください

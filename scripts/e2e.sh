@@ -54,7 +54,14 @@ flows=$PWD/.maestro
 cd "$out"
 run_flow() {
  local flow=$1
- maestro test --test-output-dir "$out" --format junit --output "$flow.xml" -e APP_ID="$app" -e BANNER="$banner" "$flows/$flow.yaml"
+ local stamp
+ stamp=$(TZ=Asia/Tokyo date +%Y%m%d%H%M)
+ local comparison="今回 100gあたり42.3円" savings="予想 88円お得"
+ if ((stamp < 202612010900 || stamp > 202701312359));then
+   comparison="対象日時外 ・ 割安判定なし"
+   savings="$comparison"
+ fi
+ maestro test -e COMPARISON="$comparison" -e SAVINGS="$savings" --test-output-dir "$out" --format junit --output "$flow.xml" -e APP_ID="$app" -e BANNER="$banner" "$flows/$flow.yaml"
  # Maestro versions may nest PNGs in a timestamped folder.
  find "$out" -mindepth 2 -name '*.png' -exec cp -n {} "$out/" \;
 }

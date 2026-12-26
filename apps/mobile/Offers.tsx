@@ -158,8 +158,7 @@ export function Offers({
         lock.current = false;
         if (active.current) {
           progress("");
-
-          top();
+          if (label !== "元ページを表示中") top();
         }
       });
   }

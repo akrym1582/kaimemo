@@ -13,6 +13,7 @@ appId: jp.kaimemo.e2e
 - tapOn: 特売
 - assertVisible: 共有チラシを開く
 - assertVisible: 共有を取り消す
+- assertNotVisible: 1ページを解析
 - takeScreenshot: share
 - tapOn: 共有チラシを開く
 - extendedWaitUntil:
