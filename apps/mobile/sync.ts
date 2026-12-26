@@ -20,7 +20,7 @@ export function synchronizer(
     sync: boolean,
     change?: Operation,
     resolve?: string,
-    edit?: EditScan | "resetDemo",
+    edit?: EditScan | "resetDemo" | { removeItem: string },
     job?: string,
   ) {
     if (closed) throw new Error("Ledger closed");
@@ -42,6 +42,9 @@ export function synchronizer(
         delete book.flyer;
         delete book.source;
         delete book.originals;
+      } else if (edit && "removeItem" in edit) {
+        if (mode !== "demo" || family) throw Error("Not a demo");
+        book.rows = book.rows.filter((r) => r.value.kind !== "item" || r.id !== edit.removeItem);
       } else if (edit) updateScan(book, edit);
       if (job && change) confirmScan(book, change, job);
       if (resolve) book.conflicts = book.conflicts.filter((c) => c.op !== resolve);
@@ -83,7 +86,7 @@ export function synchronizer(
     sync: boolean,
     change?: Operation,
     resolve?: string,
-    edit?: EditScan | "resetDemo",
+    edit?: EditScan | "resetDemo" | { removeItem: string },
     job?: string,
   ) {
     const work = tail

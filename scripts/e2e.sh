@@ -86,7 +86,7 @@ if [[ $mode == demo ]];then
  const b=require("node:fs").readFileSync(0)
  if(b.length!==16||b.toString().startsWith("SQLite format 3"))process.exit(1)
  console.log("Encrypted database header check passed")' > database-check.txt
- for image in home demo-entry review raw saved history offer price list dark restored reset;do test -s "$image.png";done
+ for image in home demo-entry review raw saved history offer price list dark restored deleted reset;do test -s "$image.png";done
  exit 0
 fi
 run_flow home

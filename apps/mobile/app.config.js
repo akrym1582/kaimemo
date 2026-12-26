@@ -2,6 +2,16 @@ const { withAndroidManifest, withDangerousMod } = require("expo/config-plugins")
 const fs = require("node:fs");
 const path = require("node:path");
 
+function demoEntry(config) {
+  return withAndroidManifest(config, (cfg) => {
+    const app = cfg.modResults.manifest.application[0];
+    const main = app.activity.find((a) => a.$["android:name"] === ".MainActivity");
+    main["intent-filter"] = main["intent-filter"].filter((filter) =>
+      filter.action.some((a) => a.$["android:name"] === "android.intent.action.MAIN"),
+    );
+    return cfg;
+  });
+}
 function localTrust(config) {
   withAndroidManifest(config, (cfg) => {
     cfg.modResults.manifest.application[0].$["android:networkSecurityConfig"] =
@@ -33,6 +43,10 @@ function localTrust(config) {
 
 module.exports = () => {
   const mode = process.env.EXPO_PUBLIC_MODE;
+  if (mode === "preview") {
+    require("./preview-config.cjs")(process.env);
+    throw Error("Family preview disabled pending approval, origin pinning and signing");
+  }
   if (!["demo", "e2e", "dev"].includes(mode))
     throw new Error("Specify demo, e2e or dev. Production builds are disabled.");
   return {
@@ -84,7 +98,7 @@ module.exports = () => {
       "expo-secure-store",
       ["expo-sqlite", { useSQLCipher: true }],
       ["expo-camera", { recordAudioAndroid: false }],
-      ...(mode === "demo" ? [] : [localTrust]),
+      ...(mode === "demo" ? [demoEntry] : [localTrust]),
       ...(mode === "dev" ? ["expo-dev-client"] : []),
     ],
   };

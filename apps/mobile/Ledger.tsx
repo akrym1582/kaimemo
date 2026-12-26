@@ -340,9 +340,20 @@ export function Ledger({ family, name, start, close }: Props) {
         contentContainerStyle={{ gap: 14, padding: 16, paddingBottom: 48 }}
       >
         <View style={rowStyle}>
-          <Text style={title}>{draft ? "手入力" : name}</Text>
+          <Text style={title}>
+            {draft
+              ? "手入力"
+              : demo && tab !== "ホーム"
+                ? tab === "取込"
+                  ? "見本の取込"
+                  : tab === "履歴"
+                    ? "商品別価格"
+                    : name
+                : name}
+          </Text>
           {demo && !draft && !existing
-            ? action(
+            ? tab === "ホーム" &&
+              action(
                 "練習をリセット",
                 () =>
                   ask("すべての練習記録を消し、見本に戻します", async () => {
@@ -730,6 +741,7 @@ export function Ledger({ family, name, start, close }: Props) {
                           "main",
                         )}
                       </View>
+                      {!items.length && demo && note("リストは空です。特売からも追加できます。")}
                       {items.map(
                         ({ value: v, id, version }) =>
                           v.kind === "item" && (
@@ -749,6 +761,27 @@ export function Ledger({ family, name, start, close }: Props) {
                                 {action(v.done ? "元に戻す" : "完了", () =>
                                   save(id, version, { ...v, done: !v.done }),
                                 )}
+                                {demo &&
+                                  action(
+                                    "リストから削除",
+                                    () =>
+                                      ask("この商品をリストから削除", async () => {
+                                        if (lock.current) return;
+                                        lock.current = true;
+                                        saving(true);
+                                        try {
+                                          await worker.submit(false, undefined, undefined, {
+                                            removeItem: id,
+                                          });
+                                        } catch {
+                                          Alert.alert("削除できません");
+                                        } finally {
+                                          lock.current = false;
+                                          saving(false);
+                                        }
+                                      }),
+                                    "danger",
+                                  )}
                               </View>
                             </View>
                           ),

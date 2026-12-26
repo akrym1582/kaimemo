@@ -7,6 +7,7 @@
 | 画面、計算例、優先順位、受け入れ条件 | [アプリ仕様](product.md) |
 | Expo・SWR、Cloudflare、同期とデータ設計 | [システム設計](architecture.md) |
 | Google ログイン、家族の認可、端末紛失対策 | [セキュリティ](security.md) |
+| スマホで試す | [デモの導入](demo.md)・[2台の接続準備](family-preview.md) |
 | 手入力、家族の記録とオフライン同期 | [操作・制限と検証](ledger.md) |
 | レシート OCR と確認保存 | [サーバー AI と試験範囲](receipts.md) |
 | チラシと特売 | [画像・PDF・Android 共有と再試行](flyers.md) |

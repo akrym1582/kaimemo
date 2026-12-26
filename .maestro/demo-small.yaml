@@ -13,6 +13,13 @@ appId: jp.kaimemo.demo
 - scrollUntilVisible:
     element: 元に戻す
 - takeScreenshot: restored
+- scrollUntilVisible:
+    element: リストから削除
+- tapOn: リストから削除
+- tapOn: 実行
+- scrollUntilVisible:
+    element: "リストは空です.*"
+- takeScreenshot: deleted
 - tapOn: 取込
 - scrollUntilVisible:
     element: "見本は登録済み.*"

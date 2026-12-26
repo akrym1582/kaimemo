@@ -15,18 +15,15 @@ if [[ $EXPO_PUBLIC_MODE == demo ]]; then
  test ! -e app/src/main/res/raw/local_ca.crt
  mkdir -p app/src/main/assets
  cp ../../../fixtures/{Receipt,Flyer}.png app/src/main/assets/
-fi
-if [[ $EXPO_PUBLIC_MODE == demo ]]; then
  sed -i '/^android {/a\    splits { abi { enable true; reset(); include "arm64-v8a", "x86_64"; universalApk false } }' app/build.gradle
- if [[ $1 == demo ]]; then sed -i '/^        release {/,/^        }/s/signingConfig signingConfigs.debug/signingConfig null/' app/build.gradle;fi
+ sed -i '/^        release {/,/^        }/s/signingConfig signingConfigs.debug/signingConfig null/' app/build.gradle
 fi
 ./gradlew :app:assembleRelease -PreactNativeArchitectures="$abi" --max-workers=2 --no-daemon
 if [[ $EXPO_PUBLIC_MODE != demo ]]; then exit 0; fi
 mkdir -p ../../../preview
 tools="$ANDROID_HOME/build-tools/36.0.0"
-if [[ $1 == smoke ]]; then
- for arch in x86_64 arm64-v8a;do cp "app/build/outputs/apk/release/app-$arch-release.apk" "../../../preview/kaimemo-$arch.apk";done
-else
+# One disposable key per run. No signing secret is passed to PR code.
+(
  export PREVIEW_PASSWORD=$(openssl rand -hex 24)
  keydir=$(mktemp -d)
  trap 'rm -f "$keydir/preview.jks"' EXIT
@@ -34,12 +31,12 @@ else
  for arch in x86_64 arm64-v8a;do
    "$tools/apksigner" sign --ks "$keydir/preview.jks" --ks-pass env:PREVIEW_PASSWORD --out "../../../preview/kaimemo-$arch.apk" "app/build/outputs/apk/release/app-$arch-release-unsigned.apk"
  done
-fi
+)
 cd ../../../preview
 cp ../docs/demo.md .
 git rev-parse HEAD > commit.txt
 sha256sum kaimemo-arm64-v8a.apk > SHA256SUMS
-for apk in *.apk;do
+for apk in kaimemo-{arm64-v8a,x86_64}.apk;do
  arch=${apk#kaimemo-}
  arch=${arch%.apk}
  dir=../evidence/demo
@@ -56,11 +53,12 @@ for apk in *.apk;do
  grep -aqF 'Offline demo' "$dir/bundle.tmp"
  if grep -aEq '127[.]0[.]0[.]1:878[78]|session[.]refresh|apps[.]googleusercontent[.]com' "$dir/bundle.tmp";then exit 1;fi
  rm "$dir/bundle.tmp"
+ "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$dir/$arch.manifest"
+ if grep -Eq 'android.intent.action.SEND|exp\+kaimemo|kaimemo_trust' "$dir/$arch.manifest";then exit 1;fi
  "$tools/aapt" dump permissions "$apk" > "$dir/$arch.permissions"
  if grep -F "name='android.permission." "$dir/$arch.permissions";then exit 1;fi
+ sha256sum "$apk" >> "$arch.txt"
  cp "$arch.txt" "$dir/"
 done
-if [[ $EXPO_PUBLIC_MODE == demo ]];then
- cmp <(grep 'certificate SHA-256 digest' arm64-v8a.txt) <(grep 'certificate SHA-256 digest' x86_64.txt)
- cmp <(unzip -p kaimemo-arm64-v8a.apk assets/index.android.bundle) <(unzip -p kaimemo-x86_64.apk assets/index.android.bundle)
-fi
+cmp <(grep 'certificate SHA-256 digest' arm64-v8a.txt) <(grep 'certificate SHA-256 digest' x86_64.txt)
+cmp <(unzip -p kaimemo-arm64-v8a.apk assets/index.android.bundle) <(unzip -p kaimemo-x86_64.apk assets/index.android.bundle)
