@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import { device } from "./device-client.mjs";
+import { monthly } from "../packages/domain/index.ts";
+const peer = await device();
+await peer.login("sample");
+const { families, device: current } = await peer.call("/v1/me");
+assert.equal(families.length, 1);
+const root = `/v1/families/${families[0].id}`;
+const date = new Date(Date.now() + 32400000).toISOString().slice(0, 10);
+if (process.argv[2] === "seed") {
+  const member = await device();
+  await member.login("A");
+  await member.call("/v1/accept", "POST", await peer.call(`${root}/invite`, "POST"));
+  const change = {
+    id: crypto.randomUUID(),
+    op: crypto.randomUUID(),
+    base: 0,
+    value: {
+      kind: "purchase",
+      date,
+      shop: "Store A",
+      status: "confirmed",
+      lines: [{ name: "Tea", quantity: 2, yen: 1200 }],
+    },
+  };
+  for (let i = 0; i < 2; i++) await member.call(`${root}/operations`, "POST", change);
+}
+const rows = await peer.call(`${root}/changes`);
+const total = monthly(rows, date.slice(0, 7));
+assert.equal(total, process.argv[2] === "seed" ? 1200 : 2000);
+console.log("Server monthly total", total);
+await peer.call(`/v1/devices/${current}`, "DELETE");

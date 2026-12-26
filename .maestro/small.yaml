@@ -5,6 +5,12 @@ appId: ${APP_ID}
     visible: "306 円"
     timeout: 15000
 - assertVisible: "買い物"
+- runFlow:
+    when:
+      visible: ローカル試験・同期なし
+    commands:
+      - assertVisible: 家族を選ぶ・再接続
+      - assertVisible: 手入力練習・共有なし
 - takeScreenshot: small-dark-large
 - tapOn: "買い物"
 - assertVisible: ".*牛乳 1L"

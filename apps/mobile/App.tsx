@@ -1,3 +1,4 @@
+import { Ledger } from "./Ledger";
 import { mode } from "./mode";
 import { FamilyPanel } from "./Family";
 import { historySchema, type History } from "@kaimemo/contracts";
@@ -69,7 +70,18 @@ function Main() {
   }
   const title = [styles.title, { color }];
   const [familyOpen, setFamilyOpen] = useState(false);
-  if (familyOpen) return <FamilyPanel close={() => setFamilyOpen(false)} />;
+  const [book, setBook] = useState<{ id: string | null; name: string; edit?: boolean }>();
+  if (book)
+    return (
+      <Ledger
+        family={book.id}
+        name={book.name}
+        start={!!book.edit}
+        close={() => setBook(undefined)}
+      />
+    );
+  if (familyOpen) return <FamilyPanel open={setBook} close={() => setFamilyOpen(false)} />;
+  const manual = () => setBook({ id: null, name: "練習用の家計簿", edit: true });
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: dark ? "#0D1D33" : "#F5F8FE" }}>
       <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
@@ -107,6 +119,24 @@ function Main() {
                 {data && !error ? `${data.length}件の購入履歴` : "金額未取得"}
               </Text>
             </View>
+            <Pressable
+              accessibilityRole="button"
+              style={styles.button}
+              onPress={demo ? manual : () => setFamilyOpen(true)}
+            >
+              <Text style={styles.white}>
+                {demo ? "手入力で登録" : "家族を選ぶ・再接続"}
+              </Text>
+            </Pressable>
+            {!demo && (
+              <Pressable
+                accessibilityRole="button"
+                style={[styles.button, { backgroundColor: tint }]}
+                onPress={manual}
+              >
+                <Text style={{ color: blue, fontWeight: "bold" }}>手入力練習・共有なし</Text>
+              </Pressable>
+            )}
             <View style={styles.row}>
               {["レシートを撮る", "チラシを取り込む"].map((label, i) => {
                 const Icon = i === 0 ? Camera : FileText;
@@ -164,6 +194,13 @@ function Main() {
                 </View>
               ))
             )}
+            <Pressable
+              accessibilityRole="button"
+              style={[styles.button, { backgroundColor: tint }]}
+              onPress={() => setBook({ id: null, name: "練習用の家計簿" })}
+            >
+              <Text style={{ color: blue, fontWeight: "bold" }}>練習の記録を見る（共有なし）</Text>
+            </Pressable>
             <Pressable accessibilityRole="button" style={styles.button} onPress={() => setTab(4)}>
               <Text style={styles.white}>買い物リストを開く</Text>
             </Pressable>
@@ -208,12 +245,12 @@ function Main() {
             )}
           </>
         )}
-        <Text style={{ color }}>手入力・取り込み・特売は準備中です</Text>
+        <Text style={{ color }}>架空の例です。画像取込と特売は準備中です</Text>
       </ScrollView>
       <View style={[{ flexDirection: "row" }, card]}>
         {tabs.map((label, i) => {
           const Icon = icons[i];
-          const disabled = i === 2 || i === 3;
+          const disabled = i === 3;
           const ink = tab === i ? blue : color;
           return (
             <Pressable
@@ -227,7 +264,7 @@ function Main() {
                 tab === i && { backgroundColor: tint },
                 disabled && { opacity: 0.55 },
               ]}
-              onPress={() => setTab(i)}
+              onPress={() => (i === 2 ? (demo ? manual() : setFamilyOpen(true)) : setTab(i))}
             >
               <Icon color={ink} size={22} />
               <Text

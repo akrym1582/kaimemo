@@ -24,6 +24,7 @@ trap cleanup EXIT
 adb logcat -c
 export MAESTRO_CLI_NO_ANALYTICS=1
 adb shell locksettings set-disabled true
+adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell input keyevent 82
 adb shell settings put system font_scale 1.0
 adb shell cmd uimode night no
@@ -62,6 +63,14 @@ sleep 5
 run_flow small
 test -s small-dark-large.png
 test -s small-list.png
+if [[ $mode == demo ]]; then
+ adb shell settings put system font_scale 1.0
+ adb shell wm size reset
+ adb shell cmd uimode night no
+ sleep 5
+ run_flow demo-entry
+ test -s demo-entry.png
+fi
 if [[ $mode == e2e ]]; then
  adb reverse --remove tcp:8787
  adb shell settings put system font_scale 1.0
@@ -75,6 +84,24 @@ if [[ $mode == e2e ]]; then
  adb shell cmd uimode night no
  sleep 3
  run_flow device
+ adb shell pkill -INT screenrecord || true
+ sleep 2
+ adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" seed > ledger.txt
+ run_flow open
+ adb reverse --remove tcp:8787
+ run_flow ledger
+ run_flow cold-offline
+ test -s cold-offline.png
+ adb reverse tcp:8787 tcp:8787
+ run_flow resume
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" check >> ledger.txt
+ # Only the stopped, disposable e2e app. Preserve its Keystore session.
+ adb shell am force-stop jp.kaimemo.e2e
+ adb shell 'rm -f /data/data/jp.kaimemo.e2e/files/SQLite/*.db*'
+ test -z "$(adb shell "find /data/data/$app/files/SQLite -name '*.db*'")"
+ run_flow refetch
+ for screenshot in ledger keyboard manual queued synced prices shared-list refetched; do test -s "$screenshot.png"; done
  # The emulator was booted with adb root. Inspect only the synthetic DB header.
  adb exec-out "head -c 16 /data/data/$app/files/SQLite/*.db" | node -e '
  const bytes=require("node:fs").readFileSync(0)

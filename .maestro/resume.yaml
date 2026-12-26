@@ -1,0 +1,34 @@
+appId: jp.kaimemo.e2e
+---
+- launchApp
+- tapOn: 家計簿
+- tapOn: 家族と端末
+- tapOn: 保存した端末で再接続
+- tapOn: わが家を開く
+- tapOn: 家族の家計簿を開く
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 20000
+- assertVisible: "2,000 円"
+- takeScreenshot: synced
+- tapOn: 商品別価格履歴
+- assertVisible: Milk
+- takeScreenshot: prices
+- tapOn: 買い物
+- tapOn:
+    id: new-item
+- inputText: Bread
+- hideKeyboard
+- tapOn: リストに追加
+- extendedWaitUntil:
+    visible: "Bread ×1"
+    timeout: 10000
+- tapOn: 増やす
+- assertVisible: "Bread ×2"
+- tapOn: 完了
+- assertVisible: "購入済み ・ Bread ×2"
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 15000
+- takeScreenshot: shared-list
+- stopApp

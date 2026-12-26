@@ -1,17 +1,26 @@
 import { mode } from "./mode";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useCallback, useState, useRef, useEffect } from "react";
-import { Alert, AppState, Pressable, ScrollView, Text, View, useColorScheme } from "react-native";
+import {
+  StatusBar,
+  Alert,
+  AppState,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  useColorScheme,
+} from "react-native";
 import QRCode from "react-native-qrcode-svg";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { saveRegistration, StorageUnavailable, purgeExcept } from "./database";
-import { api, login, restore, Reauthenticate, forget } from "./session";
+import { api, login, restore, Denied, Reauthenticate, forget } from "./session";
 
 type Family = { name: string; id: string; deleting?: number; role: "owner" | "member" };
 type Me = { device: string; devices: { id: string }[]; families: Family[] };
 type Member = { role: string; user_id: string };
 const qrPrefix = "kaimemo:invite:";
-export function FamilyPanel({ close }: { close: () => void }) {
+export function FamilyPanel({ close, open }: { close: () => void; open: (f: Family) => void }) {
   const dark = useColorScheme() === "dark";
   const color = dark ? "#EDF4FF" : "#132848";
   const [me, setMe] = useState<Me>();
@@ -59,7 +68,7 @@ export function FamilyPanel({ close }: { close: () => void }) {
       reset();
       if (error instanceof Reauthenticate) await forget().catch(() => undefined);
       try {
-        await purgeExcept();
+        if (error instanceof Reauthenticate) await purgeExcept();
       } catch {
         setMessage("端末データの消去を再試行してください");
         return;
@@ -76,6 +85,8 @@ export function FamilyPanel({ close }: { close: () => void }) {
     }
   }
   function button(label: string, action: () => Promise<void>, key = label) {
+    const danger = /削除|除名|退出|失効/.test(label);
+    const secondary = /戻る|一覧/.test(label);
     return (
       <Pressable
         key={key}
@@ -83,14 +94,22 @@ export function FamilyPanel({ close }: { close: () => void }) {
         accessibilityRole="button"
         onPress={() => run(action)}
         style={{
-          backgroundColor: "#1957BF",
+          backgroundColor: danger ? "#FFE9E7" : secondary ? "#E1EEFF" : "#1957BF",
+          alignSelf: danger ? "flex-start" : "stretch",
           minHeight: 52,
           padding: 13,
           borderRadius: 15,
           justifyContent: "center",
         }}
       >
-        <Text style={{ color: "white", textAlign: "center", fontWeight: "bold", fontSize: 16 }}>
+        <Text
+          style={{
+            color: danger ? "#9B231C" : secondary ? "#1957BF" : "white",
+            textAlign: "center",
+            fontWeight: "bold",
+            fontSize: 16,
+          }}
+        >
           {label}
         </Text>
       </Pressable>
@@ -109,20 +128,25 @@ export function FamilyPanel({ close }: { close: () => void }) {
     setMe(next);
   }
   async function select(f: Family) {
-    const root = `/families/${f.id}`;
-    let { label } = await api(`${root}/registration`);
-    if (label === null && f.role === "owner") {
-      await api(`${root}/registration`, "PUT", { label: f.name });
-      label = (await api(`${root}/registration`)).label;
+    try {
+      const root = `/families/${f.id}`;
+      let { label } = await api(`${root}/registration`);
+      if (label === null && f.role === "owner") {
+        await api(`${root}/registration`, "PUT", { label: f.name });
+        label = (await api(`${root}/registration`)).label;
+      }
+      if (!label) throw Error("Registration pending");
+      await saveRegistration(f.id, label);
+      setMembers(await api(`${root}/members`));
+      setFamily(f);
+      setMessage("暗号化して再読込済み");
+    } catch (e) {
+      if (e instanceof Denied) await purgeExcept([], f.id);
+      throw e;
     }
-    if (!label) throw Error("Registration pending");
-    await saveRegistration(f.id, label);
-    setMembers(await api(`${root}/members`));
-    setFamily(f);
-    setMessage("暗号化して再読込済み");
   }
   async function create() {
-    const name = "わが家";
+    const name = me?.families.length ? `わが家 ${me.families.length + 1}` : "わが家";
     const { id } = await api("/families", "POST", { name });
 
     await reload();
@@ -153,11 +177,12 @@ export function FamilyPanel({ close }: { close: () => void }) {
   const title = { color, fontSize: 22, fontWeight: "bold" } as const;
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: dark ? "#0D1D33" : "#F5F8FE" }}>
+      <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
       <ScrollView ref={scroll} contentContainerStyle={{ padding: 20, gap: 14 }}>
         <Text accessibilityRole="header" style={title}>
           家族と端末
         </Text>
-        <Text style={{ color }}>ローカル試験用・家計簿の同期なし</Text>
+        <Text style={{ color }}>ローカル試験用・合成データ限定</Text>
         {busy ? (
           <Text style={{ color }}>確認中…</Text>
         ) : message ? (
@@ -168,7 +193,6 @@ export function FamilyPanel({ close }: { close: () => void }) {
         {!me ? (
           <>
             {button(mode === "e2e" ? "架空アカウントでログイン" : "Google でログイン", async () => {
-              await purgeExcept();
               await login();
               await reload();
             })}
@@ -230,6 +254,8 @@ export function FamilyPanel({ close }: { close: () => void }) {
             <Text style={{ color }}>
               {family.role === "owner" ? "管理者" : "メンバー"} ・ {members.length}人
             </Text>
+            {button("家族の家計簿を開く", async () => open(family))}
+            {button("家族一覧へ", reload)}
             {family.role === "owner" ? (
               <>
                 {button("招待 QR を表示", async () => {
@@ -271,7 +297,6 @@ export function FamilyPanel({ close }: { close: () => void }) {
                 }),
               )
             )}
-            {button("家族一覧へ", reload)}
           </>
         )}
         {button("家計簿へ戻る", async () => {

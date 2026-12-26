@@ -13,27 +13,39 @@ async function open(file: string, key: string) {
 const pointer = "registration.current";
 const scopeFor = (family: string) =>
   Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, `${identity()}:${family}`);
-export async function purgeExcept(ids: string[] = []) {
+async function scopes(): Promise<string[]> {
+  const raw = await vault.getItemAsync(pointer);
+  return !raw ? [] : raw.startsWith("[") ? JSON.parse(raw) : [raw];
+}
+export async function purgeExcept(ids: string[] = [], only?: string) {
   const allowed = await Promise.all(ids.map(scopeFor));
-  await reconcile(
-    await vault.getItemAsync(pointer),
-    allowed,
-    async (scope) => {
-      const slot = `database.${scope}`;
-      await vault.deleteItemAsync(slot);
-      if ((await vault.getItemAsync(slot)) !== null) throw new StorageUnavailable();
-    },
-    async (scope) => {
-      await requireNativeModule("KaimemoDevice").eraseRegistration(scope);
-    },
-    () => vault.deleteItemAsync(pointer),
-  );
+  const all = await scopes();
+  const target = only ? await scopeFor(only) : null;
+  for (const current of all)
+    if (!target || target === current)
+      await reconcile(
+        current,
+        allowed,
+        async (scope) => {
+          const slot = `database.${scope}`;
+          await vault.deleteItemAsync(slot);
+          if ((await vault.getItemAsync(slot)) !== null) throw new StorageUnavailable();
+        },
+        async (scope) => {
+          await requireNativeModule("KaimemoDevice").eraseRegistration(scope);
+        },
+        async () => {
+          const keep = (await scopes()).filter((s) => s !== current);
+          if (keep.length) await vault.setItemAsync(pointer, JSON.stringify(keep));
+          else await vault.deleteItemAsync(pointer);
+        },
+      );
 }
 export async function saveRegistration(family: string, label: string) {
   try {
-    await purgeExcept([family]);
     const scope = await scopeFor(family);
-    await vault.setItemAsync(pointer, scope);
+    const all = await scopes();
+    if (!all.includes(scope)) await vault.setItemAsync(pointer, JSON.stringify([...all, scope]));
     const file = `${scope}.db`,
       slot = `database.${scope}`;
     let key = await vault.getItemAsync(slot);
@@ -71,5 +83,50 @@ export async function saveRegistration(family: string, label: string) {
     }
   } catch {
     throw new StorageUnavailable();
+  }
+}
+
+import { snapshot, operation } from "@kaimemo/contracts";
+import { z } from "zod";
+import type { Book } from "./outbox";
+const schema = z.object({
+  awaiting: z.boolean().optional(),
+  rows: snapshot,
+  queue: z.array(operation),
+  conflicts: z.array(operation),
+});
+export async function bookFile(family: string | null) {
+  const scope = family ? await scopeFor(family) : "sample";
+  const slot = `database.${scope}`;
+  let key = await vault.getItemAsync(slot);
+  if (!family && !key) {
+    key = Array.from(await Crypto.getRandomBytesAsync(32), (n) =>
+      n.toString(16).padStart(2, "0"),
+    ).join("");
+    await vault.setItemAsync(slot, key);
+  }
+  if (!key) throw new StorageUnavailable();
+  const db = await open(`${scope}.db`, key);
+  try {
+    await db.execAsync(
+      "CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL)",
+    );
+    const row = await db.getFirstAsync<{ body: string }>("SELECT body FROM ledger WHERE id=1");
+    const book: Book = row
+      ? schema.parse(JSON.parse(row.body))
+      : { rows: [], queue: [], conflicts: [] };
+    return {
+      book,
+      async save() {
+        await db.runAsync(
+          "INSERT OR REPLACE INTO ledger VALUES(1,?)",
+          JSON.stringify(schema.parse(book)),
+        );
+      },
+      close: () => db.closeAsync(),
+    };
+  } catch (e) {
+    await db.closeAsync();
+    throw e;
   }
 }

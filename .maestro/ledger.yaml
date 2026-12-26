@@ -1,0 +1,29 @@
+appId: jp.kaimemo.e2e
+---
+- tapOn: 取込
+- tapOn:
+    id: shop
+- inputText: StoreB
+- takeScreenshot: keyboard
+- hideKeyboard
+- tapOn:
+    id: product0
+- inputText: Milk
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: yen0
+- tapOn:
+    id: yen0
+- inputText: "800"
+- hideKeyboard
+- takeScreenshot: manual
+- scrollUntilVisible:
+    element: 確定して保存
+- tapOn: 確定して保存
+- extendedWaitUntil:
+    visible: "未送信 1件"
+    timeout: 15000
+- assertVisible: "2,000 円"
+- takeScreenshot: queued
+- stopApp
