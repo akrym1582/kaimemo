@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { approve, openWindow } from "./admission.mjs";
+import { createHash, randomUUID } from "node:crypto";
 import { device, send, origin } from "./device-client.mjs";
 import { monthly } from "../packages/domain/index.ts";
 
@@ -38,9 +39,60 @@ test("manual pilot: absent grants and a valid third identity persist no users/de
   const [a, b, c] = await Promise.all([device(), device(), device()]);
   await a.login("A", undefined, 401);
   assert.deepEqual(count(), [{ users: 0, devices: 0, sessions: 0 }]);
-  query(
-    execFileSync(process.execPath, ["scripts/pilot-fixtures.mjs", "pair"], { encoding: "utf8" }),
+  const challenge = "/enroll/challenge",
+    request = "/enroll/request";
+  const token = async (dev, sub = "A", fault) => {
+    const { nonce } = await dev.call(challenge, "POST");
+    return send("https://127.0.0.1:8788/", "POST", { nonce, sub, fault });
+  };
+  await a.call(challenge, "POST", undefined, 401);
+  await a.call("/enroll/approve", "POST", {}, 404);
+  query(openWindow(1));
+  for (const fault of [
+    "nonce",
+    "issuer",
+    "audience",
+    "multiple",
+    "azp",
+    "missing-azp",
+    "signature",
+    "expiration",
+    "iat",
+  ])
+    await a.call(request, "POST", await token(a, "A", fault), 401);
+  const old = await token(a);
+  query("UPDATE enrollment SET expires=1");
+  await a.call(request, "POST", old, 401);
+  query(openWindow(1));
+  const stale = await token(a);
+  query("DELETE FROM enrollment");
+  query(openWindow(1));
+  await a.call(request, "POST", stale, 401);
+  const body = await token(a);
+  await b.call(request, "POST", body, 401);
+  await a.call("/auth/google", "POST", body, 401);
+  const normal = await a.login("A", undefined, 401);
+  await a.call(request, "POST", normal, 401);
+  const attempts = await Promise.allSettled(
+    [body, await token(a)].map((data) => a.call(request, "POST", data)),
   );
+  const successes = attempts.filter((r) => r.status === "fulfilled");
+  assert.equal(successes.length, 1);
+  assert.match(attempts.find((r) => r.status === "rejected").reason.message, /got 401/);
+  await a.call(request, "POST", body, 401);
+  await a.call(challenge, "POST", undefined, 401);
+  await a.login("A", undefined, 401);
+  assert.deepEqual(count(), [{ users: 0, devices: 0, sessions: 0 }]);
+  function grant(sub, result) {
+    const [row] = query("SELECT slot,window_id,subject_tag,receipt,expires FROM enrollment");
+    assert.deepEqual(result, { receipt: row.receipt, expires: row.expires });
+    assert.equal(row.subject_tag, createHash("sha256").update(`google:${sub}`).digest("base64url"));
+    query(approve({ ...row, consent: "verified-in-person" }));
+  }
+  grant("A", successes[0].value);
+  query(openWindow(2));
+  await a.call(request, "POST", await token(a), 401);
+  grant("B", await b.call(request, "POST", await token(b, "B")));
   await c.login("C", undefined, 401);
   assert.deepEqual(count(), [{ users: 0, devices: 0, sessions: 0 }]);
   await a.login("A");

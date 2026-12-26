@@ -100,6 +100,13 @@ if [[ $mode == demo ]];then
 fi
 if [[ $mode == manual ]];then
  export NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt"
+ run_flow manual-enroll
+ # Disposable local B only. No app-facing approval endpoint.
+ (
+   cd "$project"
+   tag=$(node -e 'console.log(require("node:crypto").createHash("sha256").update("google:B").digest("base64url"))')
+   pnpm --filter @kaimemo/api exec wrangler d1 execute DB --config wrangler.manual.jsonc --local --persist-to "$state/db" --command "INSERT INTO pilot SELECT slot,'https://accounts.google.com',subject_tag FROM enrollment WHERE slot=2 AND subject_tag='$tag' AND expires>unixepoch();" >/dev/null
+ )
  run_flow manual-start
  node "$project/scripts/ledger-peer.mjs" seed > ledger.txt
  run_flow open
@@ -120,7 +127,7 @@ if [[ $mode == manual ]];then
  run_flow revoked
  test -z "$(adb shell "find /data/data/$app/files/SQLite -name '*.db*'")"
  echo "Local registration removed on revocation" >> database-check.txt
- for screenshot in start family ledger keyboard manual queued cold-offline synced prices shared-list revoked;do test -s "$screenshot.png";done
+ for screenshot in pending before-grant start family ledger keyboard manual queued cold-offline synced prices shared-list revoked;do test -s "$screenshot.png";done
  exit 0
 fi
 run_flow home

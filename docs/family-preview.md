@@ -10,7 +10,7 @@
 - [ ] 署名担当が専用鍵を生成して暗号化バックアップを別保管。保護された GitHub Environment の承認者を限定し、信頼済み main の独立した署名ジョブだけで使う。鍵とパスワードはコミット、ログ、成果物に含めない。同じ鍵で versionCode を増やす。
 - [ ] Google 管理者が専用プロジェクトの同意画面、Android（上記 ID と証明書 SHA-1）、Web（audience）の OAuth クライアントを設定。秘密鍵をアプリに入れない。[Testing の例外](https://support.google.com/cloud/answer/15549945?hl=en)があるのでテストユーザー一覧をアクセス制御に使わない。Personal は作成者1人用。
 - [ ] Cloudflare 管理者が隔離アカウントの Workers Scripts と D1 の編集だけを初回担当に許可。専用 Worker、D1、家族別 DO SQLite、固定 HTTPS ホスト、ACCESS_KEY を用意。日常のビルドに管理権限は不要。R2・Queues・AI の権限、契約、鍵は不要。
-- [ ] 参加者の本人確認後に管理者が検証済み Google の issuer と sub を安全な経路で照合し、D1 の pilot の枠1、2に個別登録。[管理者による登録手順](manual-pilot.md)に従う。本人確認用の実トークン取得経路は未検証。メールや自己申告の sub から自動登録しない。識別子、ハッシュ、トークンを PR やログに出さない。
+- [ ] 参加者の本人確認後に管理者が検証済み Google の issuer と sub を安全な経路で照合し、D1 の pilot の枠1、2に個別登録。[管理者による登録手順](manual-pilot.md)に従う。端末からの直接申請と管理者の対面照合を使い、実 Google での動作は未検証。メールや自己申告の sub から自動登録しない。識別子、ハッシュ、トークンを PR やログに出さない。
 
 ## 手入力用の独立試験
 

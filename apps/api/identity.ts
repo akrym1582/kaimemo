@@ -139,7 +139,7 @@ export async function authorize(c: RequestContext) {
   requireAuth(active);
   return { sub, sid, device: active.device };
 }
-export async function login(c: RequestContext, idToken: string) {
+async function verifiedIdentity(c: RequestContext, idToken: string, enrollment: boolean) {
   const jkt = await proof(c);
   const {
     GOOGLE_CLIENT_ID: audience,
@@ -168,10 +168,34 @@ export async function login(c: RequestContext, idToken: string) {
   requireAuth(payload.aud === audience && payload.azp === android);
   const user = await digest(`google:${sub}`);
   const result = await db
-    .prepare("DELETE FROM challenges WHERE hash=? AND expires>? AND jkt=?")
-    .bind(await digest(nonce), now(), jkt)
-    .run();
-  requireAuth(result.meta.changes === 1);
+    .prepare(
+      "DELETE FROM challenges WHERE hash=? AND expires>unixepoch() AND jkt=? AND (enrollment_id IS NOT NULL)=? RETURNING enrollment_id",
+    )
+    .bind(await digest(nonce), jkt, enrollment ? 1 : 0)
+    .first<{ enrollment_id: string | null }>();
+  requireAuth(result);
+  return { user, jkt, window: result.enrollment_id, expires: payload.exp };
+}
+
+export async function enroll(c: RequestContext, idToken: string) {
+  const { user, window, expires } = await verifiedIdentity(c, idToken, true);
+  requireAuth(window && expires && Number.isSafeInteger(expires));
+  // A public comparison reference, never accepted as an authorization credential.
+  const receipt = crypto.randomUUID().replaceAll("-", "");
+  const row =
+    await c.env.DB.prepare(`UPDATE enrollment SET subject_tag=?, receipt=?, expires=min(expires,?)
+    WHERE window_id=? AND subject_tag IS NULL AND expires>unixepoch() AND ?>unixepoch()
+    AND NOT EXISTS(SELECT 1 FROM pilot WHERE subject_tag=? OR slot=enrollment.slot)
+    RETURNING expires`)
+      .bind(user, receipt, expires, window, expires, user)
+      .first<{ expires: number }>();
+  requireAuth(row);
+  return { receipt, expires: row.expires };
+}
+
+export async function login(c: RequestContext, idToken: string) {
+  const { user, jkt } = await verifiedIdentity(c, idToken, false);
+  const db = c.env.DB;
   // No users, devices or sessions may be written outside a current grant.
   // Every statement repeats the predicate in one D1 transaction.
   const limit = slots(c.env);

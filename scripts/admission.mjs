@@ -1,53 +1,24 @@
-// Run on a trusted admin host only. Never accept the JWKS or review record from a participant.
-import { createHash } from "node:crypto";
-import { createLocalJWKSet, jwtVerify } from "jose";
+// Offline SQL generator for the operator only. No ID token, email or raw sub input.
 import { z } from "zod";
-import { proposal } from "../packages/contracts/preview.ts";
-
-const issuer = "https://accounts.google.com";
-const review = z.strictObject({
-  pins: proposal,
-  slot: z.union([z.literal(1), z.literal(2)]),
-  issuer: z.literal(issuer),
-  sub: z.string().regex(/^[A-Za-z0-9_-]{1,255}$/),
-  nonce: z.string().regex(/^[\w-]{43}$/),
-  expires: z.int(),
-});
-export async function admission(record, trustedKeys, token) {
-  const verified = review.parse(record);
-  const now = Math.floor(Date.now() / 1000);
-  if (verified.expires <= now || verified.expires > now + 300) throw Error();
-  const keys = z
-    .object({
-      keys: z
-        .array(
-          z.object({
-            kid: z.string().min(1),
-            kty: z.literal("RSA"),
-            alg: z.literal("RS256"),
-            use: z.literal("sig"),
-            n: z.string().min(342),
-            e: z.string().min(1),
-          }),
-        )
-        .min(1),
+const slot = z.union([z.literal(1), z.literal(2)]);
+const hex = z.string().regex(/^[a-f0-9]{32}$/);
+export function openWindow(number) {
+  return `DELETE FROM enrollment WHERE expires<=unixepoch();
+INSERT INTO enrollment(singleton,slot) VALUES(1,${slot.parse(number)});`;
+}
+export function approve(record) {
+  const r = z
+    .strictObject({
+      slot,
+      window_id: hex,
+      receipt: hex,
+      subject_tag: z.string().regex(/^[\w-]{43}$/),
+      expires: z.int().positive(),
+      consent: z.literal("verified-in-person"),
     })
-    .parse(trustedKeys);
-  const { payload } = await jwtVerify(token, createLocalJWKSet(keys), {
-    issuer: [issuer, "accounts.google.com"],
-    audience: verified.pins.web,
-    algorithms: ["RS256"],
-    maxTokenAge: "5m",
-    requiredClaims: ["iat", "exp", "sub", "nonce", "azp"],
-  });
-  if (
-    payload.sub !== verified.sub ||
-    payload.nonce !== verified.nonce ||
-    payload.azp !== verified.pins.android ||
-    payload.aud !== verified.pins.web
-  )
-    throw Error();
-  const tag = createHash("sha256").update(`google:${payload.sub}`).digest("base64url");
-  // Fail on an occupied slot or duplicate subject. No implicit replacement.
-  return `INSERT INTO pilot(slot,issuer,subject_tag) SELECT ${verified.slot},'${issuer}','${tag}' WHERE unixepoch()<${Math.min(verified.expires, payload.exp)};\n`;
+    .parse(record);
+  return `INSERT INTO pilot(slot,issuer,subject_tag)
+SELECT slot,'https://accounts.google.com',subject_tag FROM enrollment
+WHERE slot=${r.slot} AND window_id='${r.window_id}' AND receipt='${r.receipt}'
+AND subject_tag='${r.subject_tag}' AND expires=${r.expires} AND expires>unixepoch();`;
 }

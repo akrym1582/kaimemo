@@ -117,3 +117,15 @@ export function identity() {
   if (!active) throw new Reauthenticate();
   return active.sub;
 }
+
+// No session or refresh storage for enrollment. Do not invalidate an existing vault on rejection.
+export async function requestAdmission() {
+  await native.key(true);
+  const { nonce } = z
+    .object({ nonce: z.string().regex(/^[\w-]{43}$/) })
+    .parse(await request("/enroll/challenge", "POST"));
+  const idToken = await obtain(native, nonce);
+  return z
+    .strictObject({ receipt: z.string().regex(/^[a-f0-9]{32}$/), expires: z.int() })
+    .parse(await request("/enroll/request", "POST", { idToken }));
+}

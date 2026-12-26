@@ -23,9 +23,28 @@
 4. 保護されたビルド担当は信頼済み SHA の全試験を確認。署名鍵を渡さず公開設定だけで `bash scripts/build.sh preview`。未署名 ARM64 APK の manifest、証明書混入、バンドル、SHA-256 を独立に確認する。署名担当が別の承認付き隔離環境で検証済みの `bash scripts/preview-sign.sh unsigned.apk signed.apk` を使用。必要変数は[署名手順](family-preview.md)を参照。署名鍵を PR やビルドに渡さない。署名後に apksigner と SHA-256 を照合。公開配布しない。
 5. 下記登録後、2台でログイン、招待、手入力、再接続、失効と復旧を再試験。初回は架空の購入だけ。停止は Worker の経路無効化、参加許可削除、端末登録と家族データの消去まで確認する。
 
+## 所有者の署名と OAuth（承認後のみ）
+
+1. 所有者のオフライン端末で暗号化領域に専用ディレクトリを作り、所有者以外の権限を外す。JDK 17 の例。パスワードは対話入力し記録・履歴に残さない。以下は初回だけ。
+
+   ```sh
+   umask 077
+   keytool -genkeypair -storetype PKCS12 -keystore /private/family.p12 -alias family-preview -keyalg RSA -keysize 3072 -validity 10000
+   keytool -list -v -keystore /private/family.p12 -alias family-preview
+   ```
+
+2. 暗号化バックアップの復元を検証。パスワードは別保管。証明書の SHA-1 と SHA-256 はコロンなし大文字で承認記録と照合。所有者が未署名 APK のハッシュを独立確認し、上の署名手順をオフラインで実行。鍵を Codex や GitHub に送らない。更新には同じ鍵と増加した versionCode が必要。
+3. Google Auth Platform の専用プロジェクトで Branding、Audience（External、Testing）、Data Access を確認。本人確認用の最小範囲だけにし、対象者を指定。Clients で Android を作成し jp.kaimemo.preview と所有者証明書の SHA-1 を登録。同プロジェクトで Web application を作成。Credential Manager の server client ID と Worker の GOOGLE_CLIENT_ID は Web ID、GOOGLE_ANDROID_CLIENT_ID は Android ID。Web secret は不要。ID、証明書、ホストを承認記録に固定。Testing の名簿は参加許可にならない。
+4. 実機の初回検証では参加許可を空に保ち、本人の明示承認下で隔離した試験先と署名済み APK だけを使用。申請の成功で署名・単一 Web aud・Android azp 等の一致を確認後、まず申請を破棄。失敗時は開通させず設定を再確認。生トークンの抽出、デバッグログ、検査の省略は禁止。
+
 ## 管理者専用の参加登録
 
-- アプリや Worker に自己登録 API はない。管理者が参加者を別経路で本人確認する。本人申告の sub、メール、Google のテストユーザー一覧に依存しない。信頼済み端末で管理者が発行した使い捨て nonce に対する署名済み ID トークンを取得する。実機の取得手段・安全な受け渡しは未整備。アプリからのトークン書き出しやログ取得は禁止。
-- 管理者が信頼する最新の Google 公開鍵セットと事前照合記録を、リポジトリ外の専用保護領域に用意する。参加者が持ち込んだ鍵や記録は使わない。記録は pins（上記6項目）、slot（1か2）、issuer（https://accounts.google.com）、本人確認済み sub、nonce（32バイトの乱数を base64url 化した43文字）、expires（5分以内の Unix 秒）。公開鍵セットの取得と鮮度確認は管理者の責任。
-- xtrace とログを無効にし、管理者端末で信頼済みの入力元から標準入力にトークンを渡す。`node scripts/prepare-grant.mjs /private/review.json /private/jwks.json /private/grant.sql` は RS256、issuer、sub、両クライアント、期限と nonce の一致を確認し、有効期限付き INSERT を新規ファイルに作るだけ。DB には接続しない。SQL に含む仮名識別子も個人情報として保護する。
-- D1 管理者が試験 DB と枠を再確認し、期限内に一度だけ適用して変更行数が1であることを確認。0件や重複は失敗。上書きしない。期限は登録操作の期限で、参加権の期限ではない。記録、nonce、SQL は再利用せず処分。終了・取消時は対象枠と識別子を照合して pilot 行を削除する。削除トリガーで既存セッションも失効する。別途所属と保管データを削除する。
+移行 0006 を適用する。管理者は D1 を直接操作し、アプリには管理権限を渡さない。以下の SQL 生成コマンド自体は DB に接続しない。ログ・画面録画・リクエスト本文の収集を無効にし、記録と SQL はリポジトリ外の所有者専用領域で扱う。
+
+1. 対面で参加者を本人確認し、管理者が空き枠（1 または 2）を指定。例として `node scripts/prepare-grant.mjs open 1 /private/open.sql` を実行。試験先 D1 を照合して SQL を一度だけ適用する。受付は同時に1人、最長5分。終了まで管理者が立ち会う。
+2. 本人が署名済み端末で「参加を申請する」を押し、本人の Google アカウントを選ぶ。端末鍵に束縛した申請専用 nonce を使い、ID トークンを直接 HTTPS で送る。Worker は通常ログインと同じ検証をした後、最初の1件だけを受理。保留行は Google の正規化済み識別子のハッシュと照合番号を保持し、期限は受付終了とトークン期限の早い方。まだログイン不可。トークンや生の sub を取り出したり送ってもらったりしない。
+3. 管理者が `SELECT slot,window_id,subject_tag,receipt,expires FROM enrollment WHERE subject_tag IS NOT NULL AND expires>unixepoch();` で1件を確認。本人の操作を見届け、その端末の照合番号32桁すべてを空白を除いて receipt と比較。照合番号は承認権限を持たない。メールや送られた画像だけで承認しない。第三者が受付を先取りするとその回は利用できない。番号不一致・画面消失・中断時は対象 window_id を再確認し `DELETE FROM enrollment WHERE window_id='<対象の32桁>';` で破棄してやり直す。
+4. 一致し同意した場合だけ、取得した5列の単一 JSON オブジェクト（slot と expires は整数）に `"consent":"verified-in-person"` を追加。`node scripts/prepare-grant.mjs approve /private/review.json /private/grant.sql` の結果を照合して同じ D1 に一度だけ適用。全列一致・期限内の INSERT が1件成功し、同一トランザクションで保留行が消えたことを確認。0件・エラー時は承認と扱わない。管理者が古い申請を再適用しても復活しない。期限切れ行は次の受付や申請開始時に掃除されるが、管理者も終了時に削除確認し保護領域の作業記録を処分する。
+5. 承認を本人に伝え、同じアカウントで改めてログイン。2人目は別枠で繰り返す。参加許可は取り消すまで有効。終了時は枠と subject_tag を照合して pilot の対象行を削除し、セッション失効を確認。所属・保管データの削除も別途実施する。
+
+ローカルでは Maestro が合成 B の申請と承認前の拒否を確認し、テスト専用 D1 で B と一致する行のみ承認する。対面照合、Google 選択画面、所有者の署名、実機2台は別の試験。
