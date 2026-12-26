@@ -1,0 +1,90 @@
+package jp.kaimemo.device
+
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyInfo
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import expo.modules.kotlin.functions.Coroutine
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import java.math.BigInteger
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.PrivateKey
+import java.security.Signature
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
+
+class DeviceModule : Module() {
+  private val alias = "kaimemo.dpop.v1"
+  private fun store() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+  private fun encode(bytes: ByteArray) =
+    Base64.encodeToString(bytes, Base64.NO_WRAP or Base64.NO_PADDING or Base64.URL_SAFE)
+
+  private fun fixed(value: BigInteger): ByteArray {
+    require(value.signum() > 0 && value.bitLength() <= 256)
+    return (ByteArray(32) + value.toByteArray()).takeLast(32).toByteArray()
+  }
+
+  // Android returns a DER sequence. JOSE ES256 requires two 32-byte unsigned integers.
+  private fun joseSignature(der: ByteArray): ByteArray {
+    val input = der.inputStream()
+    require(input.read() == 0x30 && input.read() == input.available())
+    fun integer(): ByteArray {
+      require(input.read() == 2)
+      val length = input.read()
+      require(length in 1..33)
+      val bytes = ByteArray(length)
+      require(input.read(bytes) == length)
+      return fixed(BigInteger(bytes))
+    }
+    val raw = integer() + integer()
+    require(input.available() == 0)
+    return raw
+  }
+
+  override fun definition() = ModuleDefinition {
+    Name("KaimemoDevice")
+    AsyncFunction("key") { create: Boolean ->
+      val keys = store()
+      if (!keys.containsAlias(alias)) {
+        check(create) { "Reauthentication required" }
+        val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
+          .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+          .setDigests(KeyProperties.DIGEST_SHA256)
+          .setUserAuthenticationRequired(false)
+          .build()
+        KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply {
+          initialize(spec)
+          generateKeyPair()
+        }
+      }
+      val privateKey = keys.getKey(alias, null) as PrivateKey
+      val info = KeyFactory.getInstance("EC", "AndroidKeyStore").getKeySpec(privateKey, KeyInfo::class.java)
+      check(!info.isUserAuthenticationRequired && privateKey.encoded == null)
+      val point = (keys.getCertificate(alias).publicKey as ECPublicKey).w
+      mapOf("x" to encode(fixed(point.affineX)), "y" to encode(fixed(point.affineY)),
+        "hardware" to info.isInsideSecureHardware)
+    }
+    AsyncFunction("sign") { input: String ->
+      val signer = Signature.getInstance("SHA256withECDSA")
+      signer.initSign(store().getKey(alias, null) as PrivateKey)
+      signer.update(input.toByteArray(Charsets.US_ASCII))
+      encode(joseSignature(signer.sign()))
+    }
+    AsyncFunction("google") Coroutine { clientId: String, nonce: String ->
+      val activity = requireNotNull(appContext.currentActivity)
+      val option = GetGoogleIdOption.Builder().setServerClientId(clientId)
+        .setFilterByAuthorizedAccounts(false).setNonce(nonce).build()
+      val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
+      val credential = CredentialManager.create(activity).getCredential(activity, request).credential
+      require(credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)
+      GoogleIdTokenCredential.createFrom(credential.data).idToken
+    }
+  }
+}

@@ -52,6 +52,8 @@ module.exports = () => {
     },
     plugins: [
       "expo-secure-store",
+      ["expo-sqlite", { useSQLCipher: true }],
+      ["expo-camera", { recordAudioAndroid: false }],
       ...(mode === "demo" ? [] : [localTrust]),
       ...(mode === "dev" ? ["expo-dev-client"] : []),
     ],

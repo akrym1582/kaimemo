@@ -6,13 +6,15 @@
   "dependencies": {
     "@kaimemo/contracts": "workspace:*",
     "@kaimemo/domain": "workspace:*",
-    "hono": "^4"
+    "hono": "^4",
+    "jose": "^6.3.1"
   },
   "scripts": {
     "dev": "wrangler dev --local --ip 127.0.0.1 --port 8787 --local-protocol https --https-key-path ../../.tls/server.key --https-cert-path ../../.tls/server.crt"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261223.1",
     "vitest": "^4.1.12",
     "wrangler": "^4"
   }

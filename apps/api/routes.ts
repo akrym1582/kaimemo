@@ -1,0 +1,159 @@
+import { Hono } from "hono";
+import { z } from "zod";
+import { HTTPException } from "hono/http-exception";
+import { type Api, authorize, digest, login, now, rotate, secret } from "./identity";
+
+const routes = new Hono<Api>();
+routes.use("*", async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  await next();
+});
+routes.post("/auth/challenge", async (c) => {
+  const nonce = secret(),
+    db = c.env.DB;
+  await db.batch([
+    db.prepare("DELETE FROM challenges WHERE expires<=?").bind(now()),
+    db.prepare("INSERT INTO challenges VALUES (?,?)").bind(await digest(nonce), now() + 180),
+  ]);
+  return c.json({ nonce });
+});
+routes.post("/auth/google", async (c) => {
+  const { idToken } = z.object({ idToken: z.string().max(8192) }).parse(await c.req.json());
+  return c.json(await login(c, idToken));
+});
+routes.post("/auth/refresh", async (c) => {
+  const { refresh } = z.object({ refresh: z.string().length(43) }).parse(await c.req.json());
+  return c.json(await rotate(c, refresh));
+});
+routes.use("/v1/*", async (c, next) => {
+  c.set("principal", await authorize(c));
+  await next();
+});
+routes.get("/v1/me", async (c) => {
+  const { sub, device } = c.var.principal;
+  const db = c.env.DB;
+  const [devices, families] = await db.batch([
+    db.prepare("SELECT id FROM devices WHERE user_id=? AND revoked=0").bind(sub),
+    db
+      .prepare(
+        "SELECT f.id,f.name,m.role FROM families f JOIN members m ON m.family=f.id WHERE m.user_id=?",
+      )
+      .bind(sub),
+  ]);
+  return c.json({ device, devices: devices.results, families: families.results });
+});
+routes.delete("/v1/devices/:id", async (c) => {
+  const target = c.req.param("id"),
+    { sub } = c.var.principal,
+    db = c.env.DB;
+  const [result] = await db.batch([
+    db.prepare("UPDATE devices SET revoked=1 WHERE id=? AND user_id=?").bind(target, sub),
+    db
+      .prepare(
+        "UPDATE sessions SET revoked=1 WHERE device IN (SELECT id FROM devices WHERE id=? AND user_id=?)",
+      )
+      .bind(target, sub),
+  ]);
+  if (!result.meta.changes) throw new HTTPException(403);
+  return c.json({ ok: true });
+});
+routes.post("/v1/families", async (c) => {
+  const { name } = z.object({ name: z.string().trim().min(1).max(48) }).parse(await c.req.json());
+  const id = crypto.randomUUID(),
+    db = c.env.DB;
+  await db.batch([
+    db.prepare("INSERT INTO families VALUES(?,?)").bind(id, name),
+    db.prepare("INSERT INTO members VALUES(?,?,'owner')").bind(id, c.var.principal.sub),
+  ]);
+  return c.json({ id });
+});
+const invitation = z.object({ token: z.string().regex(/^[\w-]{43}$/) });
+routes.post("/v1/inspect", async (c) => {
+  const { token } = invitation.parse(await c.req.json());
+  const family = await c.env.DB.prepare(
+    "SELECT f.name,f.id FROM invitations i JOIN families f ON i.family=f.id WHERE i.hash=? AND i.expires>?",
+  )
+    .bind(await digest(token), now())
+    .first();
+  if (!family) throw new HTTPException(403);
+  return c.json(family);
+});
+routes.post("/v1/accept", async (c) => {
+  const { token } = invitation.parse(await c.req.json());
+  const sub = c.var.principal.sub;
+  const accepted =
+    await c.env.DB.prepare(`UPDATE invitations SET accepted_by=? WHERE hash=? AND expires>? AND accepted_by IS NULL
+ AND family NOT IN (SELECT family FROM members WHERE user_id=?) RETURNING family`)
+      .bind(sub, await digest(token), now(), sub)
+      .first();
+  if (!accepted) throw new HTTPException(403);
+  return c.json(accepted);
+});
+routes.use("/v1/families/:id/*", async (c, next) => {
+  const id = c.req.param("id"),
+    { sub, sid } = c.var.principal;
+  const member = await c.env.DB.withSession("first-primary")
+    .prepare(`SELECT m.role FROM members m
+ JOIN users u ON u.id=m.user_id JOIN devices d ON d.user_id=u.id JOIN sessions s ON s.device=d.id
+ WHERE m.family=? AND m.user_id=? AND s.id=? AND u.disabled=0 AND d.revoked=0 AND s.revoked=0 AND s.expires>?`)
+    .bind(id, sub, sid, now())
+    .first<{ role: string }>();
+  if (
+    !member ||
+    (member.role !== "owner" &&
+      c.req.method !== "GET" &&
+      !(c.req.method === "POST" && c.req.path.endsWith("/leave")))
+  )
+    throw new HTTPException(403);
+  await next();
+});
+routes.post("/v1/families/:id/invite", async (c) => {
+  const token = secret();
+  await c.env.DB.prepare("INSERT INTO invitations(hash,family,expires) VALUES(?,?,?)")
+    .bind(await digest(token), c.req.param("id"), now() + 600)
+    .run();
+  return c.json({ token });
+});
+routes.get("/v1/families/:id/members", async (c) => {
+  const data = await c.env.DB.prepare("SELECT user_id,role FROM members WHERE family=?")
+    .bind(c.req.param("id"))
+    .all();
+  return c.json(data.results);
+});
+routes.delete("/v1/families/:id/members/:user", async (c) => {
+  const result = await c.env.DB.prepare(
+    "DELETE FROM members WHERE family=? AND user_id=? AND role='member'",
+  )
+    .bind(c.req.param("id"), c.req.param("user"))
+    .run();
+  if (!result.meta.changes) throw new HTTPException(403);
+  return c.json({ ok: true });
+});
+routes.post("/v1/families/:id/leave", async (c) => {
+  const result = await c.env.DB.prepare(
+    "DELETE FROM members WHERE family=? AND user_id=? AND role='member'",
+  )
+    .bind(c.req.param("id"), c.var.principal.sub)
+    .run();
+  if (!result.meta.changes) throw new HTTPException(403);
+  return c.json({ ok: true });
+});
+routes.put("/v1/families/:id/registration", async (c) => {
+  const label = z
+    .string()
+    .min(1)
+    .max(64)
+    .parse((await c.req.json()).label);
+  await c.env.FAMILY_DB.getByName(c.req.param("id")).register(label);
+  return c.json({ ok: true });
+});
+routes.get("/v1/families/:id/registration", async (c) => {
+  return c.json(await c.env.FAMILY_DB.getByName(c.req.param("id")).read());
+});
+routes.delete("/v1/families/:id/remove", async (c) => {
+  const id = c.req.param("id");
+  await c.env.DB.prepare("DELETE FROM families WHERE id=?").bind(id).run();
+  await c.env.FAMILY_DB.getByName(id).erase();
+  return c.json({ ok: true });
+});
+export default routes;

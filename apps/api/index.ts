@@ -1,3 +1,8 @@
+import routes from "./routes";
+import { HTTPException } from "hono/http-exception";
+import { errors } from "jose";
+import { ZodError } from "zod";
+export { FamilyStore } from "./store";
 import { Hono } from "hono";
 import { historySchema } from "@kaimemo/contracts";
 import { per100g } from "@kaimemo/domain";
@@ -19,4 +24,16 @@ export default new Hono()
         purchases.map((row) => ({ ...row, per100g: per100g(row.yen, row.grams) })),
       ),
     ),
-  );
+  )
+  .route("/", routes)
+  .onError((error, c) => {
+    const status =
+      error instanceof HTTPException
+        ? error.status
+        : error instanceof errors.JOSEError
+          ? 401
+          : error instanceof ZodError || error instanceof SyntaxError
+            ? 400
+            : 503;
+    return c.json({ error: "request rejected" }, status);
+  });

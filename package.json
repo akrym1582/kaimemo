@@ -11,6 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test packages/*/*.test.ts && pnpm test:api",
     "test:api": "pnpm --filter @kaimemo/api exec vitest run",
+    "db:migrate": "pnpm --filter @kaimemo/api exec wrangler d1 migrations apply DB --local",
+    "test:security": "bash scripts/security.sh",
     "dev:api": "pnpm --filter @kaimemo/api dev",
     "test:e2e": "bash scripts/e2e.sh"
   },

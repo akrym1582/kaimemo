@@ -146,9 +146,7 @@ function Main() {
                     </Text>
                   </View>
                   <Text style={{ color: blue, fontWeight: "bold" }}>
-                    {row.per100g === null
-                      ? "比較なし"
-                      : `100gあたり${row.per100g.toFixed(1)}円`}
+                    {row.per100g === null ? "比較なし" : `100gあたり${row.per100g.toFixed(1)}円`}
                   </Text>
                 </View>
               ))

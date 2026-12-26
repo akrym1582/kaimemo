@@ -30,3 +30,14 @@ CREATE TABLE invitations (
  hash TEXT PRIMARY KEY, family TEXT NOT NULL REFERENCES families(id) ON DELETE CASCADE,
  expires INTEGER NOT NULL
 );
+-- Rotation and spent-token bookkeeping commit together, even under concurrent refresh.
+CREATE TRIGGER rotate AFTER UPDATE OF refresh ON sessions
+BEGIN
+ INSERT INTO spent(hash,sid) VALUES(OLD.refresh,OLD.id);
+END;
+ALTER TABLE invitations ADD COLUMN accepted_by TEXT REFERENCES users(id);
+CREATE TRIGGER join_once AFTER UPDATE OF accepted_by ON invitations
+BEGIN
+ INSERT INTO members(family,user_id,role) VALUES(NEW.family,NEW.accepted_by,'member');
+ DELETE FROM invitations WHERE hash=NEW.hash;
+END;

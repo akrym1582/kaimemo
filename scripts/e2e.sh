@@ -15,6 +15,7 @@ cleanup(){
    adb exec-out screencap -p > "$out/failure.png"
  fi
  if [[ -n ${worker:-} ]]; then kill -- -"$worker"; fi
+ if [[ -n ${issuer:-} ]]; then kill "$issuer"; adb reverse --remove tcp:8788; fi
  adb reverse --remove tcp:8787
  echo "$status" > "$out/exit-code.txt"
  exit "$status"
@@ -31,9 +32,8 @@ adb shell wm size > "$out/device.txt"
 adb shell wm density >> "$out/device.txt"
 sleep 5
 if [[ $mode == e2e ]]; then
- setsid pnpm dev:api > "${RUNNER_TEMP:-$PWD}/worker.log" 2>&1 &
- worker=$!
- curl --retry 30 --retry-connrefused --retry-delay 1 --max-time 5 --cacert .tls/ca.crt -fsS https://127.0.0.1:8787/health | grep -q '"ok":true'
+ source scripts/local-test.sh
+ adb reverse tcp:8788 tcp:8788
  adb reverse tcp:8787 tcp:8787
  apk=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
  banner='ローカル試験・同期なし'
