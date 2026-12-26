@@ -1,9 +1,10 @@
+import { candidate, flyerInput, jobInput, masked, offerSchema } from "@kaimemo/contracts";
+import { extractOffer, interpret, tokyoMonth } from "@kaimemo/domain";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { jobInput, candidate, masked, offerSchema, flyerInput } from "@kaimemo/contracts";
-import { interpret, tokyoMonth, extractOffer } from "@kaimemo/domain";
-import { type Api, type Bindings, digest, now } from "./identity";
 import { z } from "zod";
+import { bounded, policyOpen, reserveTrial } from "./budget";
+import { type Api, type Bindings, digest, now } from "./identity";
 
 const auth = `EXISTS(SELECT 1 FROM sessions s JOIN devices d ON s.device=d.id
  JOIN users u ON u.id=d.user_id JOIN members m ON m.user_id=u.id JOIN families f ON f.id=m.family
@@ -95,43 +96,68 @@ async function processTicket(env: Bindings, { family, job, generation }: Ticket)
   const key = `jobs/${family}/${job}/${generation}/${claim.attempts}`;
   const active = `${ref} AND state='running' AND generation=? AND attempts=? AND ${auth}`;
   const args = [family, job, generation, claim.attempts];
+  let hold: Awaited<ReturnType<typeof reserveTrial>> = false;
+  let terminal = false;
+  const started = Date.now();
   try {
     await env.MASKED.put(key, claim.prompt);
     const obj = await env.MASKED.get(key);
     if (!obj) throw Error("Retry");
     const input = z.union([masked, flyerInput]).parse(await obj.json());
+    hold = await reserveTrial(
+      db,
+      generation,
+      claim.attempts,
+      await digest(`trial:${family}`),
+      active,
+      args,
+    );
+    terminal = true;
+    if (!hold) throw Error("Budget closed");
     const usage = await db
       .prepare(
-        `UPDATE usage SET calls=calls+1,input_chars=input_chars+? WHERE family=? AND month=? AND EXISTS(SELECT 1 FROM receipt_jobs WHERE ${active})`,
+        `UPDATE usage SET calls=calls+1,input_chars=input_chars+? WHERE family=? AND month=? AND ${policyOpen} AND EXISTS(SELECT 1 FROM receipt_jobs WHERE lease>unixepoch() AND ${active})`,
       )
       .bind(claim.prompt.length, family, claim.month, ...args)
       .run();
-    if (!usage.meta.changes) return;
+    if (!usage.meta.changes) throw Error("Dispatch blocked");
     // A provider failure is injected only in isolated tests by a server setting.
-    if (env.AI_RETRY_TEST === "once" && claim.attempts === 1) throw Error("Retry");
-    const started = Date.now();
+    if (env.AI_RETRY_TEST === "once" && env.AI_TIMEOUT_TEST_JOB === job) {
+      await bounded(() => new Promise<never>(() => {}), 20);
+    }
+    if (env.AI_RETRY_TEST === "once" && claim.attempts === 1) {
+      // A known pre-inference fault is the only safe retry after reservation.
+      const done = await hold.finish("retryable", null, Date.now() - started).run();
+      if (done.meta.changes === 1) {
+        terminal = false;
+        hold = false;
+      }
+      throw Error("Retry");
+    }
     const answer = JSON.stringify(
       Array.isArray(input)
-        ? candidate.parse(await model.analyze(input))
+        ? candidate.parse(await bounded(() => model.analyze(input)))
         : offerSchema.parse(extractOffer(input.flyer)),
     );
     await db.batch([
+      hold.finish("complete", answer.length, Date.now() - started),
       db
         .prepare(
           `UPDATE usage SET elapsed_ms=elapsed_ms+?,output_chars=output_chars+? WHERE family=? AND month=?`,
         )
         .bind(Date.now() - started, answer.length, family, claim.month),
       db
-        .prepare(`UPDATE receipt_jobs SET answer=?,prompt=NULL,state='review' WHERE ${active}`)
+        .prepare(`UPDATE receipt_jobs SET answer=?,prompt=NULL,state='review' WHERE ${active} AND lease>unixepoch() AND ${policyOpen}
+         AND EXISTS (SELECT 1 FROM trial_attempts t WHERE t.generation=receipt_jobs.generation AND t.attempt=receipt_jobs.attempts AND t.state='complete')`)
         .bind(answer, ...args),
     ]);
   } catch {
-    await db
-      .prepare(
-        `UPDATE receipt_jobs SET state=CASE WHEN attempts>=4 THEN 'failed' ELSE 'queued' END,lease=0 WHERE ${active}`,
-      )
-      .bind(...args)
-      .run();
+    const fail = db
+      .prepare(`UPDATE receipt_jobs SET state=CASE WHEN ? OR attempts>=4 THEN 'failed' ELSE 'queued' END,
+      prompt=CASE WHEN ? OR attempts>=4 THEN NULL ELSE prompt END, lease=0 WHERE ${active}`)
+      .bind(Number(terminal), Number(terminal), ...args);
+    await db.batch(hold ? [hold.finish("uncertain", null, Date.now() - started), fail] : [fail]);
+    if (terminal) return;
     throw Error("Receipt job unavailable");
   } finally {
     await env.MASKED.delete(key);
@@ -148,6 +174,10 @@ export async function consume(batch: MessageBatch<Ticket>, env: Bindings) {
   }
 }
 export async function sweep(_controller: ScheduledController, env: Bindings) {
+  await env.DB.prepare(
+    "UPDATE trial_attempts SET state='uncertain' WHERE state='held' AND created<=unixepoch()-60",
+  ).run();
+  await env.DB.prepare("DELETE FROM trial_attempts WHERE created<unixepoch()-90*86400").run();
   await env.DB.prepare("DELETE FROM receipt_jobs WHERE expires<=unixepoch()").run();
   await env.DB.prepare(
     "UPDATE receipt_jobs SET state='failed',prompt=NULL WHERE state='running' AND attempts>=4 AND lease<=unixepoch()",

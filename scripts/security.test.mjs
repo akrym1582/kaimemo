@@ -1,10 +1,21 @@
-import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { device, send, origin } from "./device-client.mjs";
+import { test } from "node:test";
+import { device, origin, send } from "./device-client.mjs";
+
 test("Google ID signature, audience, issuer, lifetime and one-use nonce", async () => {
   const a = await device();
-  for (const fault of ["signature", "issuer", "audience", "iat", "expiration", "nonce"])
+  for (const fault of [
+    "signature",
+    "issuer",
+    "audience",
+    "azp",
+    "missing-azp",
+    "multiple",
+    "iat",
+    "expiration",
+    "nonce",
+  ])
     await a.login("A", fault, 401);
   await send(`${origin}/auth/challenge`, "POST", undefined, {}, 401);
   const thief = await device();
@@ -28,6 +39,7 @@ test("DPoP binding and replay, refresh rotation, key loss and remote revocation"
     { jti },
     { htm: "PUT" },
     { htu: `${origin}/other` },
+    { htu: "https://kaimemo-preview.synthetic.workers.dev/v1/me" },
     { iat: 0 },
     { ath: "wrong" },
   ])
@@ -159,6 +171,7 @@ test("same Android key, different account cannot inherit membership or revoke ot
 });
 
 import { monthly, prices } from "../packages/domain/index.ts";
+
 test("real family ledger: offline replay, conflict, totals, list uniqueness and exclusion", async () => {
   const [a, b, c] = await Promise.all([device(), device(), device()]);
   for (const [client, sub] of [
@@ -489,4 +502,61 @@ test("flyer: three real queue jobs, second page replay, usage, expulsion, family
   await b.call(url(0), "GET", undefined, 403);
   await a.call(`${family}/remove`, "DELETE");
   assert.equal(query(`SELECT COUNT(*) AS n FROM receipt_jobs WHERE family='${id}'`)[0].n, 0);
+});
+
+test("D1 trial budget: parallel jobs share one ceiling, family limit, disabled policy and no refunds", async () => {
+  const query = await databaseQuery();
+  const a = await device();
+  await a.login("A");
+  const create = async (name) =>
+    `/v1/families/${(await a.call("/v1/families", "POST", { name })).id}`;
+  const roots = [await create("Budget A"), await create("Budget B")];
+  const total = () =>
+    query(
+      "SELECT COALESCE(sum(reserved),0) AS spent FROM trial_attempts WHERE month=strftime('%Y-%m','now','+9 hours')",
+    )[0].spent;
+  const price = 25000000;
+  const submit = async (root, job = randomUUID()) => {
+    const path = `${root}/receipts`;
+    const body = { job, text: ["牛乳1個100円", "内税8%", "合計100円"] };
+    const created = await Promise.all([a.call(path, "POST", body), a.call(path, "POST", body)]);
+    assert.equal(created.filter((r) => r.created).length, 1);
+    for (let i = 0; i < 35; i++) {
+      const status = await a.call(`${path}/${body.job}`);
+      if (status.state === "failed") {
+        assert.equal(status.candidate, null);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    assert.fail("No terminal budget denial");
+  };
+  const timeout = "00000000-0000-4000-8000-000000000099";
+  const timed = await create("Deadline");
+  const initial = total();
+  await submit(timed, timeout);
+  assert.deepEqual(
+    query(
+      `SELECT t.state,t.reserved,j.attempts FROM trial_attempts t JOIN receipt_jobs j USING(generation) WHERE j.job='${timeout}'`,
+    ),
+    [{ state: "uncertain", reserved: price, attempts: 1 }],
+  );
+  await a.call(`${timed}/remove`, "DELETE");
+  const before = total();
+  assert.equal(before, initial + price);
+  // Local provider's first attempt fails before inference. No second call may exceed the cap.
+  query(`UPDATE trial_policy SET total_cap=${before + price}`);
+  await Promise.all(roots.map((root) => submit(root)));
+  assert.equal(total(), before + price);
+  query("UPDATE trial_policy SET total_cap=500000000,family_cap=25000000");
+  await Promise.all(roots.map((root) => submit(root)));
+  assert.equal(total(), before + 2 * price);
+  query("UPDATE trial_policy SET family_cap=500000000,attempt_cap=1");
+  await submit(roots[0]);
+  query("UPDATE trial_policy SET enabled=0,attempt_cap=20");
+  await submit(roots[1]);
+  query("DELETE FROM trial_policy");
+  await submit(roots[0]);
+  for (const root of roots) await a.call(`${root}/remove`, "DELETE");
+  assert.equal(total(), before + 2 * price);
 });

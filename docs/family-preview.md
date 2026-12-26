@@ -2,18 +2,29 @@
 
 この段階では外部接続を許可しない。オフラインデモは jp.kaimemo.demo。接続試験専用 ID を jp.kaimemo.preview に固定し、公開版の ID は別途決める。
 
-## 開始前に本人が確認すること
+## 最初の承認範囲案（未承認）
 
-- 署名管理者が専用鍵を生成し、暗号化バックアップを別保管。保護された GitHub Environment の承認者を限定し、信頼済み main の署名ジョブだけで使う。鍵とパスワードをコミット、ログ、成果物に含めない。更新時は同じ鍵で versionCode を増やす。
-- Android の署名証明書から SHA-1 と SHA-256 を取得。専用 Google プロジェクトで上記 ID と SHA-1 の Android OAuth クライアント、ID トークンの audience 用 Web クライアントを作成。テストユーザー2人と同意画面を設定する。クライアント秘密鍵をアプリに入れない。
-- Cloudflare の専用アカウントで試験 Worker と D1、家族別 DO SQLite、非公開 R2、Queues と失敗キューを分離する。初期作成者と運用者を分け、デプロイ用トークンは対象アカウントの必要なリソース編集だけ。HTTPS、D1 移行、DO 移行、失敗キュー、削除処理とログの秘匿を合成データで検証する。
-- 現在の外部費用上限は **0円**。契約前にサービス別料金・予算・停止条件、保存期限、削除方法、送信先・利用規約を本人が承認する。無料枠超過で従量課金に移る設定は不可。AI は既定停止。未信頼 PDF のプロセス分離、マスキングの検証、個人情報保護の確認までは実データを扱わない。
+今は本人の設定作業は不要。初回は家族2人のログイン、QR、架空の手入力とリスト同期、失効まで。画像取込は別の判断とする。
+
+- [ ] 本人が参加者2人、同意、保管地域・期間、終了時の削除、利用サービスごとの上限と停止担当を承認。Google の識別子も個人情報。クラウド料金は未見積もり。無料枠は費用保証にならない。合意した上限を守れなければ開始しない。
+- [ ] 署名担当が専用鍵を生成して暗号化バックアップを別保管。保護された GitHub Environment の承認者を限定し、信頼済み main の独立した署名ジョブだけで使う。鍵とパスワードはコミット、ログ、成果物に含めない。同じ鍵で versionCode を増やす。
+- [ ] Google 管理者が専用プロジェクトの同意画面、Android（上記 ID と証明書 SHA-1）、Web（audience）の OAuth クライアントを設定。秘密鍵をアプリに入れない。[Testing の例外](https://support.google.com/cloud/answer/15549945?hl=en)があるのでテストユーザー一覧をアクセス制御に使わない。Personal は作成者1人用。
+- [ ] Cloudflare 管理者が隔離アカウントの Workers Scripts と D1 の編集だけを初回担当に許可。専用 Worker、D1、家族別 DO SQLite、固定 HTTPS ホスト、ACCESS_KEY を用意。日常のビルドに管理権限は不要。R2・Queues・AI の権限、契約、鍵は不要。
+- [ ] 参加者の本人確認後に管理者が検証済み Google の issuer と sub を安全な経路で照合し、D1 の pilot の枠1、2に個別登録。登録経路は未構築。メールや自己申告の sub から自動登録しない。識別子、ハッシュ、トークンを PR やログに出さない。
+
+## 手入力用の独立試験
+
+`pnpm test:manual` はローカル限定の wrangler.manual.jsonc と manual.ts で空の D1 と DO を起動。合成発行者のみ。履歴見本、画像ジョブ、R2、Queues、AI、cron は使わない。通常の API 試験とは順番に実行する。Android の手入力専用ビルドと外部用 Worker は未作成。開通には取込画面・権限を除き、合成鍵とローカル CA を含まない別の接続設定と実機検証が必要。
+
+Google の署名と issuer を検証し、2通りの正規表記を https://accounts.google.com に統一する。subject_tag は UTF-8 の `google:` と sub を連結した SHA-256 の base64url。匿名情報ではない。単一の Web aud と Android azp、nonce、期限、DPoP 端末鍵を照合。実機で azp がこの形式になるか要検証。欠落や相違時は拒否。D1 の同一バッチの各 INSERT を参加許可で制限し、拒否時は users、devices、sessions を作らない。短期の再送防止記録は別。通常の複数家族テストだけ合成5枠を使用。
+
+移行 0005 は既存の全セッションを失効させる。参加許可の削除でも該当セッションを失効し、以後の認可と更新を拒否する。再登録だけでは旧セッションは復活しない。家族所属の解除・データ消去は別操作。許可済みの処理の巻き戻しや通信断中の端末の即時消去はできない。
 
 ## 実機チェック（未実施）
 
 1. ロックなしの端末を含む2台で署名と SHA-256 を照合。別々の Google アカウントでログインし、QR 招待は1回だけ成功することを確認。
 2. A が1,200円、B が機内モードで800円を入力。再起動・再接続後に両方2,000円。再送・キャッシュ消去後も同額。リストも確認。
-3. 合成レシートの撮影と修正、チラシ共有と失敗ページの再試行を確認。除名・遠隔失効後に送受信できず再認可時に鍵と DB が消えることを確認。
+3. 3人目の拒否、除名・遠隔失効後に送受信できず再認可時に鍵と DB が消えることを確認。
 4. 未ロック端末は第三者も操作でき、通信断中の遠隔失効は即時反映できない。紛失時は別端末から失効。独自 PIN は未決。
 
 ## 実装担当者の開通条件
@@ -23,12 +34,16 @@
 | 項目 | 開通前の確認 |
 |---|---|
 | 公開設定 | PREVIEW_APPLICATION_ID、PREVIEW_ORIGIN、PREVIEW_ANDROID_CLIENT、PREVIEW_WEB_CLIENT、PREVIEW_CERT_SHA1、PREVIEW_CERT_SHA256。指紋は大文字の連続16進数。apksigner verify --print-certs の実測値と照合し、署名違いで停止する。 |
-| 認証 | Web クライアントを Android の serverClientId と Worker の GOOGLE_CLIENT_ID に指定。Android クライアントはパッケージと署名に対応。Google 公開鍵、iss、aud、nonce、有効期限、端末の鍵束縛を検証。API、DPoP htu、JWT の origin を単一の本人確認済み HTTPS ホストに固定する。ローカル CA、LOCAL_TEST_JWK、AI_RETRY_TEST、合成履歴ルートを除去。 |
-| Cloudflare | kaimemo-preview 専用 Worker。DB → kaimemo-preview-db、FAMILY_DB → FamilyStore、MASKED → kaimemo-preview-masked、TASKS → kaimemo-preview-jobs と失敗用 kaimemo-preview-dlq。公開 R2・任意 URL は無効。ACCESS_KEY と将来の AI 鍵は Worker Secret にのみ保存。 |
-| 権限 | 初回だけ Workers Scripts、D1、R2、Queues の対象アカウント編集と Google OAuth 設定編集を担当者に付与。日常のビルドにクラウド管理権限は不要。署名担当者は保護された環境の承認と署名に限定。 |
-| 費用 | 現在の実サービス利用は0件、0円。将来の試験案は家族あたり月20回まで、全体月500円以内、1回の予約上限25円。価格見積もりではなく承認用の仮上限。実行前に入力、スキーマ、出力上限、再試行、税・為替とクラウド費用を含む最大額を算出。上限保証ができない場合は停止を維持する。 |
+| 認証 | Web クライアントを Android の serverClientId と Worker の GOOGLE_CLIENT_ID に指定。Android クライアントはパッケージと署名に対応。Google 公開鍵、iss、aud、nonce、有効期限、端末の鍵束縛を検証。API、DPoP htu、JWT の origin を単一の本人確認済み HTTPS ホストに固定する。ローカル CA、LOCAL_TEST_JWK、AI_*、合成履歴ルートを除去。 |
+| Cloudflare | kaimemo-preview 専用 Worker。DB → kaimemo-preview-db、FAMILY_DB → FamilyStore。画像段階のみ MASKED → kaimemo-preview-masked、TASKS → kaimemo-preview-jobs と失敗用 kaimemo-preview-dlq。公開 R2・任意 URL は無効。ACCESS_KEY と将来の AI 鍵は Worker Secret にのみ保存。 |
 
-承認後の手順案。専用の設定ファイルを別途作り、リソース ID とアカウントを二人で確認する。隔離先に D1 の migrations を順に適用し、DO 初期移行、非公開 R2 とキューを作成する。Worker のバインディングと失敗先を dry-run で確認し、シークレットを管理画面から設定。試用者制限、匿名化した監査、削除 cron、キュー停止・鍵失効とロールバックを合成データで検証してから2台へ進む。現行の wrangler.jsonc はローカル専用。
+`node scripts/check-preview.mjs approved.json mobile.json worker.json` は別管理の承認記録（package、origin、android、web、sha1、sha256）、公開設定（上記6変数と EXPO_PUBLIC_MODE=preview）、Worker の公開値（origin、GOOGLE_CLIENT_ID、GOOGLE_ANDROID_CLIENT_ID）を厳密に照合。承認記録の真正性確認と保護は運用側の責任。現在はループバック以外を拒否し、実ホストへの切替は未実装。
+
+`bash scripts/test-preview-sign.sh` は Build Tools 36.0.0 と一時鍵で2個の空の APK を検査する。署名部品 scripts/preview-sign.sh は引数に承認済み未署名 APK と新規出力パス、環境にリポジトリ外の PREVIEW_KEYSTORE（別名 family-preview）、PREVIEW_STORE_PASSWORD、上記指紋、別管理の APPROVED_UNSIGNED_SHA256（小文字）を要求。実鍵は未発行。設定検査、署名前のビルド内容の審査、署名処理をつなぐ保護ジョブも未作成。
+
+## 画像段階だけの追加承認
+
+[R2 の開始手続き](https://developers.cloudflare.com/r2/get-started/)には checkout が必要で、[無料枠超過分](https://developers.cloudflare.com/r2/pricing/)は従量課金。本人が別途承認した場合に限り管理者が R2 と Queues の編集権限を追加し、非公開バケット、失敗キュー、削除処理と停止手順を確認する。未信頼 PDF の別プロセス隔離、個人情報保護、マスキングの保証がそろうまで実データ禁止。合成レシートの撮影と修正、チラシ共有と失敗ページの再試行も実機で再確認する。
 
 ## AI 接続準備
 
@@ -36,8 +51,6 @@ apps/api/preview-provider.ts は OpenAI Responses API 形式を候補にした�
 
 - 端末の許可リストと送信前確認の後、サーバーでも許可行だけに制限。画像・OCR 原文全体・会員番号・カード情報・家族 ID は含めない。自由文の指示を拒否し、ツールを渡さない。構造化出力と Zod の両方を使い、未完了、拒否、余計なフィールド、根拠にない金額・店名を拒否。現段階では辞書の解析と一致する結果だけを受理するため、未知商品への補完能力は未検証。
 - 実接続にはモデル・価格・構造化出力の対応確認、データ保持契約、同意撤回、マスキング漏れ試験、送信先固定・リダイレクト禁止、時間・サイズ制限が必要。store=false だけでは保持ゼロを保証しない。
-- 予約と実測記録はテスト用インターフェース。実際の D1 の費用台帳への結合は未実装。家族枠と全体予算の原子的な予約、試行単位の重複防止、障害時も予約保持、失効・取消再確認、緊急停止を実装して検証するまで外部通信を許可しない。
-
-## 接続前の検証範囲
-
-この PR では署名鍵の受け渡し、Android と Worker の公開設定の一致、ID トークンの発行先と提示元、D1 の費用予約を合成データで検査する。接続版アプリの発行、外部への通信、デプロイは含めない。試験用の鍵は実行ごとに生成し、試験終了時に破棄する。利用者の承認だけで自動的に接続を開始する仕組みは設けない。
+- `pnpm test:security` では合成キューの試行ごとに D1 で当月（日本時間）の全体・家族の金額と回数を単一 INSERT で予約する。仮の全体月500円、家族月20試行、1試行25円相当は試験値で、見積もりや課金制限の保証ではない。設定なし・無効・枠不足で停止。停止は進行中の外部処理の取り消しを保証しない。
+- 送信前に失敗したと確定する場合だけ再試行。応答不明やタイムアウトでは予約を保持し、同一世代の再送を抑止。削除でも返金せず、仮名化した試行記録（世代、家族タグ、試行、金額、状態、文字数、時間等）は90日経過後の定期処理で消す。保存方針は承認前。
+- 実プロバイダーとの結合、トークン実費照合、税・為替・再試行を含む最大費用の評価、監視と停止運用は未実装。実通信は引き続き禁止。
