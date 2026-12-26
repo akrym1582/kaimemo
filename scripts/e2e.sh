@@ -33,6 +33,11 @@ adb shell wm size > "$out/device.txt"
 adb shell wm density >> "$out/device.txt"
 sleep 5
 if [[ $mode == e2e ]]; then
+ # Verify the device settings after the preceding demo on PR runs.
+ test "$(adb shell settings get system font_scale)" = 1.0
+ if grep -q 'Override size' "$out/device.txt";then exit 1;fi
+ adb shell cmd uimode night > "$out/theme.txt"
+ grep -qi 'night mode: no' "$out/theme.txt"
  source scripts/local-test.sh
  adb reverse tcp:8788 tcp:8788
  adb reverse tcp:8787 tcp:8787
@@ -80,6 +85,9 @@ if [[ $mode == demo ]];then
  adb shell settings put system font_scale 1.4
  adb shell cmd uimode night yes
  sleep 5
+ adb shell wm size > dark-device.txt
+ adb shell settings get system font_scale >> dark-device.txt
+ adb shell cmd uimode night >> dark-device.txt
  run_flow demo-small
  test "$(adb shell settings get global airplane_mode_on)" = 1
  adb exec-out "head -c 16 /data/data/$app/files/SQLite/sample.db" | node -e '

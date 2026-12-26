@@ -1,3 +1,4 @@
+import { sampleConversion } from "./samples";
 import { mode } from "./mode";
 import { extractOffer } from "@kaimemo/domain";
 import { useShare } from "./share";
@@ -360,6 +361,7 @@ export function Offers({
   }
   if (o) {
     const v = compare(o, qty, checked);
+    const practice = demo && v.price === null ? sampleConversion(o) : null;
     const exists = rows.some(
       (r) =>
         r.value.kind === "item" && !r.value.done && matchKey(r.value.name) === matchKey(o.name),
@@ -424,15 +426,13 @@ export function Offers({
               ? `${unit}あたり 中央値${v.median.toFixed(1)}円 ・ 最安${v.min.toFixed(1)}円`
               : "比較できる履歴がありません",
           )}
-          {demo &&
-            v.price === null &&
-            o.size > 0 &&
-            o.yen > 0 &&
-            o.count === 1 &&
-            !o.unknown &&
-            note(
-              `見本の換算のみ ・ ${unit}あたり${((o.yen * (o.unit === "個" ? 1 : 100)) / o.size).toFixed(1)}円`,
-            )}
+          {practice && (
+            <>
+              {note("見本の換算練習 ・ 割安判定なし", true)}
+              {note(`見本の購入 400g ・ 100gあたり${practice.baseline.toFixed(1)}円`)}
+              {note(`チラシ ${o.size}g ・ 100gあたり${practice.price.toFixed(1)}円`)}
+            </>
+          )}
           {v.price !== null && note(`今回 ${unit}あたり${v.price.toFixed(1)}円`)}
           {v.otherSize && alert("容量違いの比較候補")}
           {v.history.slice(0, 3).map((l) => (

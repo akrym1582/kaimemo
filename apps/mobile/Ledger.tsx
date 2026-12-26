@@ -420,7 +420,7 @@ export function Ledger({ family, name, start, close }: Props) {
                 {action(error ? "再試行" : "同期する", () => mutate())}
               </View>
             )}
-            {error && note("更新できません。接続と端末の空き容量を確認してください。")}
+            {error && family && note("更新できません。接続と端末の空き容量を確認してください。")}
             {!!incoming.version && tab !== "特売" && (
               <View style={card}>
                 {note(
@@ -626,7 +626,11 @@ export function Ledger({ family, name, start, close }: Props) {
                                     )}
                                     {detail === id && (
                                       <>
-                                        {note("この端末のみ ・ 家族には共有されません")}
+                                        {note(
+                                          demo
+                                            ? "この端末だけに保存"
+                                            : "この端末のみ ・ 家族には共有されません",
+                                        )}
                                         {note(`保存期限 ${new Date(o.expires).toLocaleString()}`)}
                                         <Image
                                           accessibilityLabel="保存した原画像"
