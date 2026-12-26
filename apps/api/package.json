@@ -1,0 +1,17 @@
+{
+  "name": "@kaimemo/api",
+  "private": true,
+  "main": "index.ts",
+  "type": "module",
+  "dependencies": {
+    "hono": "^4",
+    "@kaimemo/contracts": "workspace:*",
+    "@kaimemo/domain": "workspace:*"
+  },
+  "scripts": {
+    "dev": "wrangler dev --local --ip 127.0.0.1 --port 8787 --local-protocol https --https-key-path ../../.tls/server.key --https-cert-path ../../.tls/server.crt"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

@@ -1,0 +1,59 @@
+const { withAndroidManifest, withDangerousMod } = require("expo/config-plugins");
+const fs = require("node:fs");
+const path = require("node:path");
+
+function localTrust(config) {
+  withAndroidManifest(config, (cfg) => {
+    cfg.modResults.manifest.application[0].$["android:networkSecurityConfig"] =
+      "@xml/kaimemo_trust";
+    return cfg;
+  });
+  return withDangerousMod(config, [
+    "android",
+    async (cfg) => {
+      const res = path.join(cfg.modRequest.platformProjectRoot, "app/src/main/res");
+      for (const dir of ["xml", "raw"]) fs.mkdirSync(path.join(res, dir), { recursive: true });
+      fs.copyFileSync(
+        path.resolve(__dirname, "../../.tls/ca.crt"),
+        path.join(res, "raw/local_ca.crt"),
+      );
+      fs.writeFileSync(
+        path.join(res, "xml/kaimemo_trust.xml"),
+        `<network-security-config>
+     <domain-config cleartextTrafficPermitted="false">
+       <domain>127.0.0.1</domain>
+       <trust-anchors><certificates src="@raw/local_ca" /></trust-anchors>
+     </domain-config>
+   </network-security-config>`,
+      );
+      return cfg;
+    },
+  ]);
+}
+
+module.exports = () => {
+  const mode = process.env.EXPO_PUBLIC_MODE;
+  if (!["demo", "e2e", "dev"].includes(mode))
+    throw new Error("Specify demo, e2e or dev. Production builds are disabled.");
+  return {
+    name: `kaimemo ${mode}`,
+    slug: "kaimemo",
+    version: "0.1.0",
+    userInterfaceStyle: "automatic",
+    platforms: ["android"],
+    android: {
+      package: `jp.kaimemo.${mode}`,
+      allowBackup: false,
+      blockedPermissions: [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+      ],
+    },
+    plugins: [
+      "expo-secure-store",
+      ...(mode === "demo" ? [] : [localTrust]),
+      ...(mode === "dev" ? ["expo-dev-client"] : []),
+    ],
+  };
+};

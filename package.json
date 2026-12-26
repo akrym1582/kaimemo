@@ -1,0 +1,23 @@
+{
+  "name": "kaimemo",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "26.x"
+  },
+  "packageManager": "pnpm@11.25.0",
+  "scripts": {
+    "lint": "biome lint apps packages scripts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test packages/*/*.test.ts && pnpm test:api",
+    "test:api": "node --test apps/api/*.test.ts",
+    "dev:api": "pnpm --filter @kaimemo/api dev",
+    "test:e2e": "bash scripts/e2e.sh"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2",
+    "typescript": "~5.9.3",
+    "@types/node": "^26",
+    "@types/react": "~19.2.2"
+  }
+}
