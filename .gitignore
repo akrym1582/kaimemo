@@ -164,3 +164,4 @@ evidence/
 preview/
 *.jks
 *.keystore
+.dev.vars*

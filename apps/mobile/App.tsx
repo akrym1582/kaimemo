@@ -17,7 +17,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import useSWR from "swr";
 
 const demo = process.env.EXPO_PUBLIC_MODE === "demo";
-const tabs = ["ホーム", "家計簿", "取り込み", "特売", "買い物"];
+const tabs = ["ホーム", "家計簿", "取込", "特売", "買い物"];
 const icons = [House, NotebookText, Camera, Tag, ShoppingBag];
 const tabAtom = atom(0);
 const milkKey = "sample.milk";
@@ -79,7 +79,7 @@ function Main() {
         {tab === 0 && (
           <>
             <View style={[styles.panel, styles.primary]}>
-              <Text style={styles.white}>今月の支出 ・ 架空の登録分</Text>
+              <Text style={styles.white}>今月の支出（架空）</Text>
               <View style={styles.row}>
                 <Text style={[styles.white, { fontSize: 40 }]}>
                   {data && !error
