@@ -12,7 +12,7 @@
 ## 実機向け開発設定（未接続）
 
 1. 開発専用の Google プロジェクトで Android クライアントに仮 ID `jp.kaimemo.dev` と開発署名の SHA-1 を登録し、サーバー用 Web クライアント ID を用意する。クライアントシークレットはアプリに入れない。
-2. `apps/api/.dev.vars`（Git 除外）に `GOOGLE_CLIENT_ID` と `ACCESS_KEY` を設定する。前者は Web クライアント ID、後者は開発用に生成した32バイト以上の乱数の base64url 文字列。テスト用の `LOCAL_TEST_JWK` は指定しない。Google の公開鍵取得には開発環境から www.googleapis.com への HTTPS 接続が必要。
+2. `apps/api/.dev.vars`（Git 除外）に `GOOGLE_CLIENT_ID`（Web、aud）、`GOOGLE_ANDROID_CLIENT_ID`（同一プロジェクトの Android、azp）と `ACCESS_KEY` を設定する。azp が欠落・不一致の場合は拒否する。実端末での発行形式は未確認。ACCESS_KEY は開発用に生成した32バイト以上の乱数の base64url 文字列。テスト用の `LOCAL_TEST_JWK` は指定しない。Google の公開鍵取得には開発環境から www.googleapis.com への HTTPS 接続が必要。
 3. ルートで `bash scripts/tls.sh` → `pnpm db:migrate` → `pnpm dev:api`。別シェルで `EXPO_PUBLIC_GOOGLE_CLIENT_ID` に同じ Web クライアント ID を設定し、[開発ビルド](../README.md) の手順で起動する。2台なら端末ごとに adb reverse を設定する。認証画面には Credential Manager を使う。Google Play 開発者サービスのある試験端末と許可済みテストアカウントだけを使う。
 4. 管理者の「招待 QR を表示」から10分以内にもう一台で読み、家族名を確認して参加。招待は1回で失効。端末一覧の識別子を相手端末と照合して遠隔失効を試す。失効した鍵は再利用しない。アプリデータ消去は未送信データも消すため、今段階の空の試験端末でのみ行う。
 

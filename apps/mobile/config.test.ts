@@ -1,6 +1,7 @@
+import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
-import assert from "node:assert/strict";
+
 const load = createRequire(import.meta.url);
 const preview = load("./preview-config.cjs");
 const app = load("./app.config.js");
@@ -28,6 +29,8 @@ test("家族試用の設定不足・ID混同・不正な接続先・試験鍵は
     { PREVIEW_CERT_SHA1: "short" },
     { LOCAL_TEST_JWK: "synthetic" },
     { EXPO_PUBLIC_TOKEN: "test" },
+    { AI_TIMEOUT_TEST_JOB: "test" },
+    { ACCESS_KEY: "test" },
   ])
     assert.throws(() => preview({ ...proposed, ...invalid }));
   const before = process.env;
@@ -44,4 +47,29 @@ test("家族試用の設定不足・ID混同・不正な接続先・試験鍵は
   } finally {
     process.env = before;
   }
+});
+
+import { checkPins } from "../../packages/contracts/preview.ts";
+
+test("承認記録と Android・Worker の一致を必須にする", () => {
+  const { pins } = preview(proposed);
+  const worker = {
+    origin: pins.origin,
+    GOOGLE_CLIENT_ID: pins.web,
+    GOOGLE_ANDROID_CLIENT_ID: pins.android,
+  };
+  assert.equal(checkPins(pins, pins, worker).issuer, pins.origin);
+  assert.throws(() => checkPins(null, pins, worker));
+  for (const override of [
+    { origin: "https://kaimemo-preview.other.workers.dev" },
+    { sha256: "C".repeat(64) },
+    { android: "123456-other.apps.googleusercontent.com" },
+  ])
+    assert.throws(() => checkPins(pins, { ...pins, ...override }, worker));
+  for (const override of [
+    { origin: "https://kaimemo-preview.other.workers.dev" },
+    { GOOGLE_CLIENT_ID: pins.android },
+    { LOCAL_TEST_JWK: "test" },
+  ])
+    assert.throws(() => checkPins(pins, pins, { ...worker, ...override }));
 });

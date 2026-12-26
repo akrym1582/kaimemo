@@ -1,4 +1,5 @@
-import { consume, sweep } from "./jobs";
+import { origin } from "./identity";
+import { consume, sweep, receiptRoutes } from "./jobs";
 import routes from "./routes";
 import { HTTPException } from "hono/http-exception";
 import { errors } from "jose";
@@ -15,7 +16,7 @@ const purchases = [
 export const app = new Hono()
   .use("*", async (c, next) => {
     const url = new URL(c.req.url);
-    if (url.origin !== "https://127.0.0.1:8787") return c.notFound();
+    if (url.origin !== origin) return c.notFound();
     await next();
   })
   .get("/health", (c) => c.json({ ok: true }))
@@ -27,6 +28,7 @@ export const app = new Hono()
     ),
   )
   .route("/", routes)
+  .route("/v1/families/:id/receipts", receiptRoutes)
   .onError((error, c) => {
     const status =
       error instanceof HTTPException

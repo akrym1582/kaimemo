@@ -68,3 +68,19 @@ test("reject tool calls, refusals, extra fields, altered prices, injected shop n
     await assert.rejects(adapter.analyze(lines));
   }
 });
+
+import { bounded } from "./budget";
+test("deadline aborts transport and a late completion cannot publish", async () => {
+  let signal: AbortSignal | undefined;
+  let late: ((value: string) => void) | undefined;
+  const work = bounded((s) => {
+    signal = s;
+    return new Promise<string>((resolve) => {
+      late = resolve;
+    });
+  }, 10);
+  await assert.rejects(work, /deadline/);
+  assert.ok(signal?.aborted);
+  late?.("late");
+  await assert.rejects(work, /deadline/);
+});

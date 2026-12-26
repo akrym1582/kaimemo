@@ -1,3 +1,5 @@
+import type { Context } from "hono";
+import { HTTPException } from "hono/http-exception";
 import {
   base64url,
   calculateJwkThumbprint,
@@ -7,21 +9,23 @@ import {
   jwtVerify,
   SignJWT,
 } from "jose";
-import type { Context } from "hono";
-import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { oauthPair } from "../../packages/contracts/preview";
 import type { FamilyStore } from "./store";
 
 export type Bindings = {
   DB: D1Database;
   MASKED: R2Bucket;
   TASKS: Queue<{ family: string; job: string; generation: string }>;
+  PILOT_ONLY?: string;
   AI_PROVIDER?: string;
   AI_RETRY_TEST?: string;
+  AI_TIMEOUT_TEST_JOB?: string;
   AI_JOB_LIMIT?: string;
   FAMILY_DB: DurableObjectNamespace<FamilyStore>;
   ACCESS_KEY: string;
   GOOGLE_CLIENT_ID: string;
+  GOOGLE_ANDROID_CLIENT_ID: string;
   LOCAL_TEST_JWK?: string;
 };
 export type Principal = { sub: string; sid: string; device: string };
@@ -65,7 +69,10 @@ export async function proof(c: RequestContext, access?: string) {
   const p = proofClaims.parse(payload);
   const url = new URL(c.req.url);
   requireAuth(
-    p.htm === c.req.method && p.htu === origin + url.pathname && Math.abs(now() - p.iat) <= 60,
+    url.origin === origin &&
+      p.htm === c.req.method &&
+      p.htu === origin + url.pathname &&
+      Math.abs(now() - p.iat) <= 60,
   );
   requireAuth(p.ath === (access ? await digest(access) : undefined));
   const jkt = await calculateJwkThumbprint(jwk);
@@ -92,6 +99,11 @@ export async function issue(env: Bindings, sub: string, sid: string, jkt: string
     .sign(signingKey(env));
   return { access, refresh, sid, sub };
 }
+// Both accepted Google issuer spellings map to the same canonical namespace.
+const admitted =
+  "SELECT subject_tag FROM pilot WHERE issuer='https://accounts.google.com' AND slot<=?";
+const slots = (env: Bindings) =>
+  env.LOCAL_TEST_JWK && env.GOOGLE_CLIENT_ID === "local-test" && env.PILOT_ONLY !== "1" ? 5 : 2;
 export async function authorize(c: RequestContext) {
   const token = c.req.header("Authorization")?.match(/^DPoP ([\w.-]+)$/)?.[1];
   requireAuth(token);
@@ -111,21 +123,30 @@ export async function authorize(c: RequestContext) {
   const active = await c.env.DB.withSession("first-primary")
     .prepare(`SELECT d.id AS device FROM sessions s
  JOIN devices d ON d.id=s.device JOIN users u ON d.user_id=u.id
- WHERE s.id=? AND d.jkt=? AND u.id=? AND s.revoked=0 AND d.revoked=0 AND u.disabled=0 AND s.expires>?`)
-    .bind(sid, jkt, sub, now())
+ WHERE u.id IN (${admitted}) AND s.id=? AND d.jkt=? AND u.id=? AND s.revoked=0 AND d.revoked=0 AND u.disabled=0 AND s.expires>?`)
+    .bind(slots(c.env), sid, jkt, sub, now())
     .first<{ device: string }>();
   requireAuth(active);
   return { sub, sid, device: active.device };
 }
 export async function login(c: RequestContext, idToken: string) {
   const jkt = await proof(c);
-  const { GOOGLE_CLIENT_ID: audience, LOCAL_TEST_JWK: testKey, DB: db } = c.env;
-  requireAuth(audience && Boolean(testKey) === (audience === "local-test"));
+  const {
+    GOOGLE_CLIENT_ID: audience,
+    GOOGLE_ANDROID_CLIENT_ID: android,
+    LOCAL_TEST_JWK: testKey,
+    DB: db,
+  } = c.env;
+  requireAuth(
+    testKey
+      ? audience === "local-test" && android === "local-android"
+      : oauthPair.safeParse({ web: audience, android }).success,
+  );
   const options = {
     algorithms: ["RS256"],
     issuer: ["https://accounts.google.com", "accounts.google.com"],
     audience,
-    requiredClaims: ["nonce", "iat", "exp", "sub"],
+    requiredClaims: ["nonce", "iat", "exp", "sub", "azp"],
     maxTokenAge: "5m",
   };
   const { payload } = testKey
@@ -134,25 +155,30 @@ export async function login(c: RequestContext, idToken: string) {
   const { nonce, sub } = z
     .object({ nonce: z.string().length(43), sub: z.string().min(1).max(255) })
     .parse(payload);
-  requireAuth(payload.aud === audience);
+  requireAuth(payload.aud === audience && payload.azp === android);
   const user = await digest(`google:${sub}`);
   const result = await db
     .prepare("DELETE FROM challenges WHERE hash=? AND expires>? AND jkt=?")
     .bind(await digest(nonce), now(), jkt)
     .run();
   requireAuth(result.meta.changes === 1);
+  // No users, devices or sessions may be written outside a current grant.
+  // Every statement repeats the predicate in one D1 transaction.
+  const limit = slots(c.env);
   const sid = crypto.randomUUID(),
     refresh = secret();
   await db
     .batch([
-      db.prepare("INSERT OR IGNORE INTO users(id) VALUES(?)").bind(user),
+      db.prepare(`INSERT OR IGNORE INTO users(id) ${admitted} AND subject_tag=?`).bind(limit, user),
       db
-        .prepare("INSERT OR IGNORE INTO devices(id,user_id,jkt) VALUES(?,?,?)")
-        .bind(crypto.randomUUID(), user, jkt),
+        .prepare(
+          `INSERT OR IGNORE INTO devices(id,user_id,jkt) SELECT ?,id,? FROM users WHERE id=? AND disabled=0 AND id IN (${admitted})`,
+        )
+        .bind(crypto.randomUUID(), jkt, user, limit),
       db
         .prepare(`INSERT INTO sessions(id,device,refresh,expires) SELECT ?,d.id,?,? FROM devices d JOIN users u ON d.user_id=u.id
- WHERE u.id=? AND d.jkt=? AND u.disabled=0 AND d.revoked=0`)
-        .bind(sid, await digest(refresh), now() + 90 * 86400, user, jkt),
+ WHERE u.id=? AND d.jkt=? AND u.disabled=0 AND d.revoked=0 AND u.id IN (${admitted})`)
+        .bind(sid, await digest(refresh), now() + 90 * 86400, user, jkt, limit),
     ])
     .then((results) => requireAuth(results[2].meta.changes === 1));
   return issue(c.env, user, sid, jkt, refresh);
@@ -164,9 +190,9 @@ export async function rotate(c: RequestContext, old: string) {
   const db = c.env.DB;
   const active = await db
     .prepare(`UPDATE sessions SET refresh=?,expires=? WHERE refresh=? AND revoked=0 AND expires>?
- AND device IN (SELECT d.id FROM devices d JOIN users u ON d.user_id=u.id WHERE d.jkt=? AND d.revoked=0 AND u.disabled=0)
+ AND device IN (SELECT d.id FROM devices d JOIN users u ON d.user_id=u.id WHERE d.jkt=? AND d.revoked=0 AND u.disabled=0 AND u.id IN (${admitted}))
  RETURNING id,device`)
-    .bind(await digest(refresh), now() + 90 * 86400, hash, now(), jkt)
+    .bind(await digest(refresh), now() + 90 * 86400, hash, now(), jkt, slots(c.env))
     .first<{ id: string; device: string }>();
   if (!active) {
     await db

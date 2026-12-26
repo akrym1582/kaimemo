@@ -7,7 +7,16 @@ for attempt in {1..50}; do
  sleep .2
 done
 kill -0 "$issuer"
-pnpm db:migrate --persist-to "$state/db"
-setsid pnpm dev:api ${RECEIPT_RETRY:+--test-scheduled} --persist-to "$state/db" --env-file "$PWD/.tls/.env.e2e" > "$state/worker.log" 2>&1 &
+config=()
+if [[ ${MANUAL_TEST:-} == yes ]];then
+ config=(--config wrangler.manual.jsonc)
+ sed -i '/^AI_/d' .tls/.env.e2e
+fi
+pnpm db:migrate --persist-to "$state/db" "${config[@]}"
+if [[ ${MANUAL_TEST:-} != yes ]];then
+# Only the disposable local D1 receives a simulation policy.
+pnpm --filter @kaimemo/api exec wrangler d1 execute DB --local --persist-to "$state/db" --command "INSERT INTO trial_policy VALUES(1,1,500000000,500000000,20);$(node scripts/pilot-fixtures.mjs)"
+fi
+setsid pnpm dev:api "${config[@]}" ${RECEIPT_RETRY:+--test-scheduled} --persist-to "$state/db" --env-file "$PWD/.tls/.env.e2e" > "$state/worker.log" 2>&1 &
 worker=$!
 curl --retry 30 --retry-connrefused --retry-delay 1 --max-time 5 --cacert .tls/ca.crt -fsS https://127.0.0.1:8787/health | grep -q '"ok":true'

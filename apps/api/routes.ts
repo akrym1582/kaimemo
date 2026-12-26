@@ -1,5 +1,5 @@
 import { calculate } from "@kaimemo/domain";
-import { receiptRoutes } from "./jobs";
+
 import { operation } from "@kaimemo/contracts";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -176,6 +176,7 @@ routes.post("/v1/families/:id/operations", async (c) => {
   const change = operation.parse(await c.req.json());
   const v = change.value;
   if (v.kind === "purchase" && v.receipt) {
+    if (c.env.PILOT_ONLY === "1") throw new HTTPException(403);
     const { lines, total } = v.receipt,
       checked = calculate(lines);
     if (
@@ -199,5 +200,5 @@ routes.post("/v1/families/:id/operations", async (c) => {
   );
   return c.json(result, "error" in result ? 409 : 200);
 });
-routes.route("/v1/families/:id/receipts", receiptRoutes);
+
 export default routes;

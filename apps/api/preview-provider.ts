@@ -1,3 +1,4 @@
+import { bounded } from "./budget";
 // Preparation only. No production transport, token, URL override or binding in the Worker.
 import { candidate, masked } from "@kaimemo/contracts";
 import { interpret } from "@kaimemo/domain";
@@ -18,7 +19,7 @@ const envelope = z.object({
 type ReviewPort = {
   reserve: (maxOutputTokens: number) => Promise<boolean>;
   record: (input: number, output: number) => Promise<void>;
-  respond: (endpoint: string, request: unknown) => Promise<unknown>;
+  respond: (endpoint: string, request: unknown, signal: AbortSignal) => Promise<unknown>;
 };
 export function reviewProvider(port: ReviewPort) {
   return {
@@ -47,7 +48,9 @@ export function reviewProvider(port: ReviewPort) {
       // Before each attempt the server must atomically reserve its full cost. No retry or refund here.
       if (!(await port.reserve(request.max_output_tokens))) throw Error("Budget closed");
       const response = envelope.parse(
-        await port.respond("https://api.openai.com/v1/responses", request),
+        await bounded((signal) =>
+          port.respond("https://api.openai.com/v1/responses", request, signal),
+        ),
       );
       await port.record(response.usage.input_tokens, response.usage.output_tokens);
       const result = candidate.parse(JSON.parse(response.output[0].content[0].text));

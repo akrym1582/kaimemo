@@ -37,6 +37,7 @@ jobs:
           pnpm typecheck
           pnpm test | tee evidence/tests.txt
           pnpm test:security | tee evidence/security.txt
+          pnpm test:manual | tee evidence/manual.txt
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -53,6 +54,8 @@ jobs:
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
           chmod +x "$RUNNER_TEMP/maestro/bin/maestro"
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - name: Offline preview signing test (temporary key)
+        run: bash scripts/test-preview-sign.sh
       - name: Prepare test device
         run: |
           adb version
