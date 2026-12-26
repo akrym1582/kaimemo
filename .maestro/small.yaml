@@ -1,0 +1,16 @@
+appId: ${APP_ID}
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "306 円"
+    timeout: 15000
+- assertVisible: "買い物"
+- takeScreenshot: small-dark-large
+- tapOn: "買い物"
+- assertVisible: ".*牛乳 1L"
+- assertVisible: "牛乳を削除"
+- takeScreenshot: small-list
+- tapOn: "牛乳を削除"
+- assertVisible: "牛乳を追加"
+- tapOn: "牛乳を追加"
+- assertVisible: ".*牛乳 1L"

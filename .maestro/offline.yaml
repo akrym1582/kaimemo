@@ -1,0 +1,7 @@
+appId: jp.kaimemo.e2e
+---
+- launchApp
+- extendedWaitUntil:
+    visible: 再試行
+    timeout: 15000
+- takeScreenshot: disconnected

@@ -1,0 +1,22 @@
+import { Hono } from "hono";
+import { historySchema } from "@kaimemo/contracts";
+import { per100g } from "@kaimemo/domain";
+
+const purchases = [
+  { name: "プレーンヨーグルト", yen: 158, grams: 400 },
+  { name: "プレーンヨーグルト", yen: 148, grams: 350 },
+];
+export default new Hono()
+  .use("*", async (c, next) => {
+    const url = new URL(c.req.url);
+    if (url.origin !== "https://127.0.0.1:8787") return c.notFound();
+    await next();
+  })
+  .get("/health", (c) => c.json({ ok: true }))
+  .get("/history", (c) =>
+    c.json(
+      historySchema.parse(
+        purchases.map((row) => ({ ...row, per100g: per100g(row.yen, row.grams) })),
+      ),
+    ),
+  );

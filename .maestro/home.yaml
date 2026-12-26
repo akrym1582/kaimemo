@@ -1,0 +1,29 @@
+appId: ${APP_ID}
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "${BANNER}"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "306 円"
+    timeout: 15000
+- takeScreenshot: home
+- tapOn: "家計簿"
+- assertVisible: "100gあたり39.5円"
+- assertVisible: "100gあたり42.3円"
+- takeScreenshot: history
+- tapOn: "買い物"
+- assertVisible: "買うものはありません"
+- takeScreenshot: empty
+- tapOn: "牛乳を追加"
+- assertVisible: ".*牛乳 1L"
+- takeScreenshot: list
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "306 円"
+    timeout: 15000
+- tapOn: "買い物"
+- assertVisible: ".*牛乳 1L"
+- takeScreenshot: restored

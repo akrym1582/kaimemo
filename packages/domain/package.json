@@ -1,0 +1,7 @@
+{
+  "name": "@kaimemo/domain",
+  "private": true,
+  "main": "index.ts",
+  "type": "module",
+  "dependencies": {}
+}

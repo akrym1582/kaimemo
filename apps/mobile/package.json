@@ -1,0 +1,23 @@
+{
+  "name": "@kaimemo/mobile",
+  "private": true,
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start --dev-client"
+  },
+  "dependencies": {
+    "@kaimemo/contracts": "workspace:*",
+    "@kaimemo/domain": "workspace:*",
+    "expo": "~55.0.32",
+    "expo-dev-client": "~55.0.0",
+    "expo-secure-store": "~55.0.0",
+    "expo-system-ui": "~55.0.22",
+    "jotai": "^2",
+    "lucide-react-native": "^1.96.0",
+    "react": "19.2.0",
+    "react-native": "0.83.10",
+    "react-native-safe-area-context": "~5.6.2",
+    "react-native-svg": "15.15.3",
+    "swr": "^2"
+  }
+}

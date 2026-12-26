@@ -1,0 +1,109 @@
+name: Android
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+defaults:
+  run:
+    shell: bash
+permissions:
+  contents: read
+env:
+  TZ: Asia/Tokyo
+  EXPO_NO_TELEMETRY: "1"
+  WRANGLER_SEND_METRICS: "false"
+  MAESTRO_CLI_NO_ANALYTICS: "1"
+  REV: ${{ github.event.pull_request.head.sha || github.sha }}
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.REV }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - uses: pnpm/action-setup@v5
+      - run: |
+          mkdir evidence
+          git rev-parse HEAD > evidence/sha.txt
+          test "$(git rev-parse HEAD)" = "$REV"
+          pnpm install --frozen-lockfile
+          pnpm lint
+          pnpm typecheck
+          pnpm test | tee evidence/tests.txt
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android and Maestro
+        run: |
+          sudo chmod 666 /dev/kvm
+          test -w /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "system-images;android-35;default;x86_64" "emulator" "platform-tools"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "ANDROID_AVD_HOME=$RUNNER_TEMP/avd" >> "$GITHUB_ENV"
+          curl --retry 3 -fsSL https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.0.10/maestro.zip -o "$RUNNER_TEMP/maestro.zip"
+          echo "dbdcfbe2b673e1a6f40c65664f1ed5becad0b0a40e35d0e203dff511d05032f6  $RUNNER_TEMP/maestro.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/maestro/bin/maestro"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - name: Prepare test device
+        run: |
+          adb version
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n sample -p "$ANDROID_AVD_HOME/sample.avd" -k "system-images;android-35;default;x86_64" --device pixel_6
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee evidence/avds.txt
+          grep -qx sample evidence/avds.txt
+          config="$ANDROID_AVD_HOME/sample.avd/config.ini"
+          sed -i '/^hw.lcd.\(height\|width\|density\) *=/d' "$config"
+          printf 'hw.lcd.height=2336\nhw.lcd.width=1080\nhw.lcd.density=443\n' >> "$config"
+      - run: bash scripts/build.sh e2e
+      - name: Boot emulator and test
+        run: |
+          "$ANDROID_HOME/emulator/emulator" -avd sample -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -timezone Asia/Tokyo -memory 3072 -cores 2 > evidence/boot.log 2>&1 &
+          emulator=$!
+          for attempt in {1..100}; do
+            kill -0 "$emulator" || { tail evidence/boot.log; exit 1; }
+            if [[ $(adb shell getprop sys.boot_completed 2>/dev/null) == 1 ]]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed)" = 1
+          adb root
+          adb wait-for-device
+          adb shell setprop persist.sys.locale ja-JP
+          adb reboot
+          adb wait-for-device
+          timeout 240 bash -c 'until [[ $(adb shell getprop sys.boot_completed) == 1 ]]; do sleep 3; done'
+          adb shell getprop persist.sys.locale | tee evidence/locale.txt
+          grep -q ja-JP evidence/locale.txt
+          for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
+            adb shell settings put global "$scale" 0
+          done
+          sleep 25
+          pnpm test:e2e
+      - name: Sign and smoke-test offline demo
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          bash scripts/build.sh demo
+          bash scripts/e2e.sh demo
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: android-api35-x86_64-ja-${{ env.REV }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          retention-days: 7
+      - uses: actions/upload-artifact@v6
+        if: success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: demo-arm64-x86_64-${{ env.REV }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            preview/*.apk
+            preview/*.txt
+            preview/SHA256SUMS
+            preview/demo.md
+          retention-days: 7
