@@ -21,7 +21,7 @@ function localTrust(config) {
         path.join(res, "xml/kaimemo_trust.xml"),
         `<network-security-config>
      <domain-config cleartextTrafficPermitted="false">
-       <domain>127.0.0.1</domain>
+       <domain includeSubdomains="false">127.0.0.1</domain>
        <trust-anchors><certificates src="@raw/local_ca" /></trust-anchors>
      </domain-config>
    </network-security-config>`,
