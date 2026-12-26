@@ -1,7 +1,9 @@
 appId: ${APP_ID}
 ---
 - launchApp
-- assertVisible: "306 円"
+- extendedWaitUntil:
+    visible: "306 円"
+    timeout: 15000
 - assertVisible: "買い物"
 - takeScreenshot: small-dark-large
 - tapOn: "買い物"

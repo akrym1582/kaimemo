@@ -2,8 +2,12 @@ appId: ${APP_ID}
 ---
 - launchApp:
     clearState: true
-- assertVisible: "${BANNER}"
-- assertVisible: "306 円"
+- extendedWaitUntil:
+    visible: "${BANNER}"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "306 円"
+    timeout: 15000
 - takeScreenshot: home
 - tapOn: "家計簿"
 - assertVisible: "100gあたり39.5円"
@@ -17,7 +21,9 @@ appId: ${APP_ID}
 - takeScreenshot: list
 - stopApp
 - launchApp
-- assertVisible: "306 円"
+- extendedWaitUntil:
+    visible: "306 円"
+    timeout: 15000
 - tapOn: "買い物"
 - assertVisible: ".*牛乳 1L"
 - takeScreenshot: restored

@@ -44,7 +44,7 @@ jobs:
         run: |
           sudo chmod 666 /dev/kvm
           test -w /dev/kvm
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "system-images;android-35;google_apis;x86_64" "emulator" "platform-tools"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "system-images;android-35;default;x86_64" "emulator" "platform-tools"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           echo "ANDROID_AVD_HOME=$RUNNER_TEMP/avd" >> "$GITHUB_ENV"
           curl --retry 3 -fsSL https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.0.10/maestro.zip -o "$RUNNER_TEMP/maestro.zip"
@@ -56,13 +56,16 @@ jobs:
         run: |
           adb version
           mkdir -p "$ANDROID_AVD_HOME"
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n sample -p "$ANDROID_AVD_HOME/sample.avd" -k "system-images;android-35;google_apis;x86_64" --device pixel_6
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n sample -p "$ANDROID_AVD_HOME/sample.avd" -k "system-images;android-35;default;x86_64" --device pixel_6
           "$ANDROID_HOME/emulator/emulator" -list-avds | tee evidence/avds.txt
           grep -qx sample evidence/avds.txt
+          config="$ANDROID_AVD_HOME/sample.avd/config.ini"
+          sed -i '/^hw.lcd.\(height\|width\|density\) *=/d' "$config"
+          printf 'hw.lcd.height=2336\nhw.lcd.width=1080\nhw.lcd.density=443\n' >> "$config"
       - run: bash scripts/build.sh e2e
       - name: Boot emulator and test
         run: |
-          "$ANDROID_HOME/emulator/emulator" -avd sample -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -timezone Asia/Tokyo -prop persist.sys.locale=ja-JP > evidence/boot.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd sample -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -timezone Asia/Tokyo -memory 3072 -cores 2 > evidence/boot.log 2>&1 &
           emulator=$!
           for attempt in {1..100}; do
             kill -0 "$emulator" || { tail evidence/boot.log; exit 1; }
@@ -70,6 +73,18 @@ jobs:
             sleep 3
           done
           test "$(adb shell getprop sys.boot_completed)" = 1
+          adb root
+          adb wait-for-device
+          adb shell setprop persist.sys.locale ja-JP
+          adb reboot
+          adb wait-for-device
+          timeout 240 bash -c 'until [[ $(adb shell getprop sys.boot_completed) == 1 ]]; do sleep 3; done'
+          adb shell getprop persist.sys.locale | tee evidence/locale.txt
+          grep -q ja-JP evidence/locale.txt
+          for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
+            adb shell settings put global "$scale" 0
+          done
+          sleep 25
           pnpm test:e2e
       - name: Sign and smoke-test offline demo
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
