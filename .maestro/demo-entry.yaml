@@ -11,6 +11,9 @@ appId: jp.kaimemo.demo
     id: product0
 - inputText: Milk
 - hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: yen0
 - tapOn:
     id: yen0
 - inputText: "800"

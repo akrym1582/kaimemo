@@ -14,7 +14,7 @@ import {
 import QRCode from "react-native-qrcode-svg";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { saveRegistration, StorageUnavailable, purgeExcept } from "./database";
-import { api, login, restore, Reauthenticate, forget } from "./session";
+import { api, login, restore, Denied, Reauthenticate, forget } from "./session";
 
 type Family = { name: string; id: string; deleting?: number; role: "owner" | "member" };
 type Me = { device: string; devices: { id: string }[]; families: Family[] };
@@ -128,17 +128,22 @@ export function FamilyPanel({ close, open }: { close: () => void; open: (f: Fami
     setMe(next);
   }
   async function select(f: Family) {
-    const root = `/families/${f.id}`;
-    let { label } = await api(`${root}/registration`);
-    if (label === null && f.role === "owner") {
-      await api(`${root}/registration`, "PUT", { label: f.name });
-      label = (await api(`${root}/registration`)).label;
+    try {
+      const root = `/families/${f.id}`;
+      let { label } = await api(`${root}/registration`);
+      if (label === null && f.role === "owner") {
+        await api(`${root}/registration`, "PUT", { label: f.name });
+        label = (await api(`${root}/registration`)).label;
+      }
+      if (!label) throw Error("Registration pending");
+      await saveRegistration(f.id, label);
+      setMembers(await api(`${root}/members`));
+      setFamily(f);
+      setMessage("暗号化して再読込済み");
+    } catch (e) {
+      if (e instanceof Denied) await purgeExcept([], f.id);
+      throw e;
     }
-    if (!label) throw Error("Registration pending");
-    await saveRegistration(f.id, label);
-    setMembers(await api(`${root}/members`));
-    setFamily(f);
-    setMessage("暗号化して再読込済み");
   }
   async function create() {
     const name = me?.families.length ? `わが家 ${me.families.length + 1}` : "わが家";

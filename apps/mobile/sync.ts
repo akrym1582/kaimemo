@@ -1,6 +1,7 @@
 import { snapshot, type Operation } from "@kaimemo/contracts";
 import { overlay } from "@kaimemo/domain";
-import { bookFile, purgeExcept, type Book } from "./database";
+import { bookFile, purgeExcept } from "./database";
+import { drain, type Book } from "./outbox";
 import { api, identity, Conflict, Denied, Reauthenticate, forget } from "./session";
 
 // One writer per mounted ledger. Switching screens waits for the current operation.
@@ -13,7 +14,7 @@ export function synchronizer(
   let closed = false,
     tail = Promise.resolve();
   async function run(sync: boolean, change?: Operation, resolve?: string) {
-    if (closed) return;
+    if (closed) throw new Error("Ledger closed");
     if (user && identity() !== user) throw new Reauthenticate();
     const file = await bookFile(family);
     const book = file.book;
@@ -30,20 +31,23 @@ export function synchronizer(
       publish();
       if (!sync || !family) return;
       const root = `/families/${family}`;
-      for (const op of [...book.queue]) {
-        if (closed) return;
-        try {
-          if (book.conflicts.some((c) => c.id === op.id) && !resolve) throw new Conflict();
-          await api(`${root}/operations`, "POST", op);
-          book.rows = overlay(book.rows, [op]);
-        } catch (e) {
-          if (!(e instanceof Conflict)) throw e;
-          book.conflicts.push(op);
-        }
-        book.queue.shift();
-        await file.save();
-        publish();
-      }
+      await drain(
+        book,
+        async (op) => {
+          try {
+            await api(`${root}/operations`, "POST", op);
+            return "accepted";
+          } catch (e) {
+            if (e instanceof Conflict) return "conflict";
+            throw e;
+          }
+        },
+        async () => {
+          await file.save();
+          publish();
+        },
+        () => closed,
+      );
       if (closed) return;
       book.rows = snapshot.parse(await api(`${root}/changes`));
       await file.save();

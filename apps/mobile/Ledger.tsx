@@ -16,7 +16,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import useSWR from "swr";
-import type { Book } from "./database";
+import type { Book } from "./outbox";
 import { synchronizer } from "./sync";
 import { mode } from "./mode";
 
@@ -74,7 +74,12 @@ export function Ledger({ family, name, start, close }: Props) {
       await worker.submit(true);
       return true;
     },
-    { refreshInterval: family ? 15000 : 0, shouldRetryOnError: false, dedupingInterval: 500 },
+    {
+      refreshInterval: family && !blocked ? 15000 : 0,
+      shouldRetryOnError: !!family && !blocked,
+      errorRetryInterval: 10000,
+      dedupingInterval: 500,
+    },
   );
   const [draft, set] = useState(() => (start ? form() : undefined));
   const [month, select] = useState(() => tokyoMonth(new Date()));
@@ -109,7 +114,7 @@ export function Ledger({ family, name, start, close }: Props) {
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (!lock.current) {
-        if (draft) set(undefined);
+        if (draft && !blocked) set(undefined);
         else void leave();
       }
       return true;
@@ -319,8 +324,8 @@ export function Ledger({ family, name, start, close }: Props) {
       >
         <View style={rowStyle}>
           <Text style={title}>{draft ? "手入力" : name}</Text>
-          {action(draft ? "入力をやめる" : family ? "家族を切替" : "見本に戻る", () =>
-            draft ? set(undefined) : leave(),
+          {action(draft && !blocked ? "入力をやめる" : family ? "家族を切替" : "見本に戻る", () =>
+            draft && !blocked ? set(undefined) : leave(),
           )}
         </View>
         {blocked ? (

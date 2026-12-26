@@ -1,0 +1,16 @@
+appId: jp.kaimemo.e2e
+---
+- launchApp
+- tapOn: 家計簿
+- tapOn: 家族と端末
+- tapOn: 保存した端末で再接続
+- tapOn: わが家を開く
+- tapOn: 家族の家計簿を開く
+- extendedWaitUntil:
+    visible: "2,000 円"
+    timeout: 20000
+- assertVisible: ".*StoreB.*"
+- takeScreenshot: refetched
+- tapOn: 買い物
+- assertVisible: "購入済み ・ Bread ×2"
+- stopApp

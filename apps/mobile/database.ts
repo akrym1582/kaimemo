@@ -86,9 +86,9 @@ export async function saveRegistration(family: string, label: string) {
   }
 }
 
-import { snapshot, operation, type Row, type Operation } from "@kaimemo/contracts";
+import { snapshot, operation } from "@kaimemo/contracts";
 import { z } from "zod";
-export type Book = { rows: Row[]; queue: Operation[]; conflicts: Operation[] };
+import type { Book } from "./outbox";
 const schema = z.object({
   rows: snapshot,
   queue: z.array(operation),
