@@ -329,6 +329,25 @@ export function Ledger({ family, name, start, close }: Props) {
       </View>
     );
   }
+  function itemForm() {
+    return (
+      <View style={card}>
+        {field("商品名", item, itemName, "new-item")}
+        {field("数量", qty, quantity, "count", true)}
+        {action(
+          "リストに追加",
+          () =>
+            save(randomUUID(), 0, {
+              kind: "item",
+              name: item,
+              quantity: numeric(qty),
+              done: false,
+            }),
+          "main",
+        )}
+      </View>
+    );
+  }
   const rowStyle = {
     flexDirection: "row",
     gap: 8,
@@ -405,7 +424,9 @@ export function Ledger({ family, name, start, close }: Props) {
             {note(
               family
                 ? `記録先　${name} ・ 家族共有（試験）`
-                : `${mode === "demo" ? "デモ" : "練習用"}・同期なし ・ 架空の内容のみ`,
+                : demo
+                  ? "デモ・同期なし（架空）"
+                  : "練習用・同期なし ・ 架空の内容のみ",
             )}
             {!book && note(error ? "暗号化を確認できません。保存を停止しました" : "読み込み中…")}
             {book && family && (
@@ -736,21 +757,7 @@ export function Ledger({ family, name, start, close }: Props) {
                   {tab === "買い物" && (
                     <>
                       <Text style={title}>買い物リスト</Text>
-                      <View style={card}>
-                        {field("商品名", item, itemName, "new-item")}
-                        {field("数量", qty, quantity, "count", true)}
-                        {action(
-                          "リストに追加",
-                          () =>
-                            save(randomUUID(), 0, {
-                              kind: "item",
-                              name: item,
-                              quantity: numeric(qty),
-                              done: false,
-                            }),
-                          "main",
-                        )}
-                      </View>
+                      {!demo && itemForm()}
                       {!items.length && demo && note("リストは空です。特売からも追加できます。")}
                       {items.map(
                         ({ value: v, id, version }) =>
@@ -796,6 +803,7 @@ export function Ledger({ family, name, start, close }: Props) {
                             </View>
                           ),
                       )}
+                      {demo && itemForm()}
                     </>
                   )}
                 </>

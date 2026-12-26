@@ -7,18 +7,20 @@ appId: jp.kaimemo.demo
 - assertVisible: 買い物
 - takeScreenshot: dark
 - tapOn: 買い物
-- scrollUntilVisible:
-    element: 完了
+- assertVisible: "ヨーグルト ×1"
+- assertVisible: 完了
 - tapOn: 完了
-- scrollUntilVisible:
-    element: 元に戻す
+- extendedWaitUntil:
+    visible: 元に戻す
+    timeout: 10000
 - takeScreenshot: restored
 - scrollUntilVisible:
     element: リストから削除
 - tapOn: リストから削除
 - tapOn: 実行
-- scrollUntilVisible:
-    element: "リストは空です.*"
+- extendedWaitUntil:
+    visible: "リストは空です.*"
+    timeout: 10000
 - takeScreenshot: deleted
 - tapOn: 取込
 - scrollUntilVisible:
