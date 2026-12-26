@@ -1,0 +1,76 @@
+name: Android
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  TZ: Asia/Tokyo
+  EXPO_NO_TELEMETRY: "1"
+  WRANGLER_SEND_METRICS: "false"
+  MAESTRO_CLI_NO_ANALYTICS: "1"
+  REV: ${{ github.event.pull_request.head.sha || github.sha }}
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REV }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: pnpm/action-setup@v4
+      - run: |
+          mkdir evidence
+          git rev-parse HEAD > evidence/sha.txt
+          test "$(git rev-parse HEAD)" = "$REV"
+          pnpm install --frozen-lockfile
+          pnpm lint
+          pnpm typecheck
+          pnpm test | tee evidence/tests.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android and Maestro
+        run: |
+          sudo chmod 666 /dev/kvm
+          test -w /dev/kvm
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "system-images;android-35;google_apis;x86_64" "emulator"
+          curl --retry 3 -fsSL https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.0.10/maestro.zip -o "$RUNNER_TEMP/maestro.zip"
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/maestro/bin/maestro"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - run: bash scripts/build.sh e2e
+      - name: Boot emulator and test
+        run: |
+          echo no | avdmanager create avd -n sample -k "system-images;android-35;google_apis;x86_64" --device pixel_6
+          "$ANDROID_HOME/emulator/emulator" -avd sample -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -timezone Asia/Tokyo -prop persist.sys.locale=ja-JP > evidence/boot.log 2>&1 &
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          pnpm test:e2e
+      - name: Sign and smoke-test offline demo
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          bash scripts/build.sh demo
+          bash scripts/e2e.sh demo
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-api35-x86_64-ja-${{ env.REV }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: demo-arm64-x86_64-${{ env.REV }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            preview/*.apk
+            preview/*.txt
+            preview/SHA256SUMS
+            preview/demo.md
+          retention-days: 7
