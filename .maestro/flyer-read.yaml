@@ -12,6 +12,7 @@ appId: jp.kaimemo.e2e
     timeout: 20000
 - tapOn: 特売
 - assertVisible: 共有チラシを開く
+- assertVisible: 共有を取り消す
 - takeScreenshot: share
 - tapOn: 共有チラシを開く
 - extendedWaitUntil:

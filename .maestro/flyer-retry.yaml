@@ -25,10 +25,15 @@ appId: jp.kaimemo.e2e
     id: offer0
 - takeScreenshot: offer-detail
 - scrollUntilVisible:
+    element: ".*中央値39.5円.*"
+- scrollUntilVisible:
+    element: "今回 100gあたり42.3円"
+- takeScreenshot: unit-price
+- scrollUntilVisible:
     element: "元ページを見る.*"
 - tapOn: "元ページを見る.*"
 - extendedWaitUntil:
-    notVisible: 元ページを表示中
+    visible: 元ページを閉じる
     timeout: 30000
 - scrollUntilVisible:
     element: 買い物リストに追加

@@ -14,7 +14,7 @@ cleanup(){
    adb logcat -d -s ReactNativeJS:E AndroidRuntime:E > "$out/logcat.txt"
    adb exec-out screencap -p > "$out/failure.png"
  fi
- if [[ -n ${worker:-} ]]; then kill -- -"$worker"; fi
+ if [[ -n ${worker:-} ]]; then kill -CONT -- -"$worker" || true; kill -- -"$worker"; fi
  if [[ -n ${issuer:-} ]]; then kill "$issuer"; adb reverse --remove tcp:8788; fi
  adb reverse --remove tcp:8787
  echo "$status" > "$out/exit-code.txt"
@@ -123,6 +123,7 @@ if [[ $mode == e2e ]]; then
  adb shell svc wifi enable
  adb reverse tcp:8787 tcp:8787
  run_flow receipt-save
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" receipt >> ledger.txt
  run_flow shutter
  adb shell pkill -INT screenrecord || true
  sleep 2
@@ -138,8 +139,15 @@ if [[ $mode == e2e ]]; then
  share_file pdf
  run_flow flyer-read
  adb reverse --remove tcp:8787
+ # Removing adb reverse alone leaves pooled TLS connections live.
+ kill -STOP -- -"$worker"
  run_flow flyer-offline
+ kill -CONT -- -"$worker"
+ curl --cacert "$project/.tls/ca.crt" -fsS --max-time 10 https://127.0.0.1:8787/health | grep -q '"ok":true'
  adb reverse tcp:8787 tcp:8787
+ adb shell pkill -INT screenrecord || true
+ sleep 2
+ adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
  run_flow flyer-retry
  adb shell pkill -INT screenrecord || true
  sleep 2
@@ -154,11 +162,10 @@ if [[ $mode == e2e ]]; then
  rm share-invalid.xml
  share_file png
  run_flow flyer-image
- for screenshot in set-offer one-item flyer-image flyer-duplicate;do test -s "$screenshot.png";done
+ for screenshot in set-offer one-item unit-price foreground-share share-cancelled flyer-image flyer-duplicate;do test -s "$screenshot.png";done
  NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" flyer >> ledger.txt
  for screenshot in original-deleted reedit reedited share flyer-ocr two-pages page-failed page-retry offers offer-detail offer-source offer-list;do test -s "$screenshot.png";done
  test -s captured.png
- NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" receipt >> ledger.txt
  for screenshot in intake camera picker masked original recognized ai-offline candidate tax corrected saved archive initial; do test -s "$screenshot.png"; done
  for screenshot in ledger keyboard manual queued synced prices shared-list refetched; do test -s "$screenshot.png"; done
  # The emulator was booted with adb root. Inspect only the synthetic DB header.

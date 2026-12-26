@@ -397,11 +397,13 @@ export function Offers({
             </Text>
           ))}
         </View>
-        {button(`元ページを見る ・ ${detail + 1}ページ`, () =>
-          run("元ページを表示中", async () =>
-            show((await device.flyerPage(source, doc.pdf, detail)).image),
-          ),
-        )}
+        {preview
+          ? button("元ページを閉じる", () => show(""))
+          : button(`元ページを見る ・ ${detail + 1}ページ`, () =>
+              run("元ページを表示中", async () =>
+                show((await device.flyerPage(source, doc.pdf, detail)).image),
+              ),
+            )}
         {preview && (
           <View style={card}>
             {note(`商品名の位置 ・ 上から約${page.position}%`)}
