@@ -4,7 +4,18 @@ import { operation } from "@kaimemo/contracts";
 import { Hono } from "hono";
 import { z } from "zod";
 import { HTTPException } from "hono/http-exception";
-import { type Api, authorize, digest, login, proof, now, rotate, secret } from "./identity";
+import {
+  type Api,
+  authorize,
+  digest,
+  enroll,
+  requireAuth,
+  login,
+  proof,
+  now,
+  rotate,
+  secret,
+} from "./identity";
 
 const routes = new Hono<Api>();
 routes.use("*", async (c, next) => {
@@ -17,9 +28,33 @@ routes.post("/auth/challenge", async (c) => {
     db = c.env.DB;
   await db.batch([
     db.prepare("DELETE FROM challenges WHERE expires<=?").bind(now()),
-    db.prepare("INSERT INTO challenges VALUES (?,?,?)").bind(await digest(nonce), now() + 180, jkt),
+    db
+      .prepare("INSERT INTO challenges(hash,expires,jkt) VALUES (?,?,?)")
+      .bind(await digest(nonce), now() + 180, jkt),
   ]);
   return c.json({ nonce });
+});
+routes.post("/enroll/challenge", async (c) => {
+  if (c.env.PILOT_ONLY !== "1") return c.notFound();
+  const jkt = await proof(c);
+  const db = c.env.DB,
+    nonce = secret();
+  const [, , created] = await db.batch([
+    db.prepare("DELETE FROM enrollment WHERE expires<=unixepoch()"),
+    db.prepare("DELETE FROM challenges WHERE expires<=unixepoch()"),
+    db
+      .prepare(`INSERT INTO challenges(hash,expires,jkt,enrollment_id)
+    SELECT ?,min(expires,unixepoch()+180),?,window_id FROM enrollment
+    WHERE subject_tag IS NULL AND expires>unixepoch()`)
+      .bind(await digest(nonce), jkt),
+  ]);
+  requireAuth(created.meta.changes === 1);
+  return c.json({ nonce });
+});
+routes.post("/enroll/request", async (c) => {
+  if (c.env.PILOT_ONLY !== "1") return c.notFound();
+  const { idToken } = z.strictObject({ idToken: z.string().max(8192) }).parse(await c.req.json());
+  return c.json(await enroll(c, idToken));
 });
 routes.post("/auth/google", async (c) => {
   const { idToken } = z.object({ idToken: z.string().max(8192) }).parse(await c.req.json());

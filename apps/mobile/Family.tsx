@@ -15,7 +15,7 @@ import QRCode from "react-native-qrcode-svg";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { purgeExcept, StorageUnavailable, saveRegistration } from "./database";
 import { manualOnly, mode } from "./mode";
-import { api, Denied, forget, login, Reauthenticate, restore } from "./session";
+import { api, Denied, forget, login, requestAdmission, Reauthenticate, restore } from "./session";
 
 type Family = { name: string; id: string; deleting?: number; role: "owner" | "member" };
 type Me = { device: string; devices: { id: string }[]; families: Family[] };
@@ -28,6 +28,15 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
   const [family, setFamily] = useState<Family>();
   const [members, setMembers] = useState<Member[]>([]);
   const [message, setMessage] = useState("");
+  const [review, setReview] = useState<{ receipt: string; expires: number }>();
+  useEffect(() => {
+    if (!review) return;
+    const timer = setTimeout(
+      () => setReview(undefined),
+      Math.max(0, review.expires * 1000 - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [review]);
   const manual = manualOnly;
   const [code, setCode] = useState("");
   const [qr, setQR] = useState("");
@@ -40,6 +49,7 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
   const reset = useCallback(() => {
     setQR("");
     setCode("");
+    setReview(undefined);
     setScan(false);
     setMembers([]);
     setFamily(undefined);
@@ -163,10 +173,10 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
     await run(async () => {
       if (!data.startsWith(qrPrefix)) throw Error();
       const token = data.slice(qrPrefix.length);
-      await review(token);
+      await reviewInvitation(token);
     });
   }
-  async function review(token: string) {
+  async function reviewInvitation(token: string) {
     const { name } = await api("/inspect", "POST", { token });
     Alert.alert("家族に参加", name, [
       { text: "取消", style: "cancel" },
@@ -191,7 +201,7 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
         </Text>
         {manual && !me && (
           <Text style={{ color, fontSize: 16 }}>
-            家族で家計簿と買い物リストを共有します。初回はログイン、次回は再接続を選んでください。
+            初めての方は管理者と一緒に参加申請をしてください。承認後にログインできます。
           </Text>
         )}
         <Text style={{ color }}>
@@ -211,14 +221,47 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
                 ? "架空アカウントでログイン"
                 : "Google でログイン",
               async () => {
+                setReview(undefined);
                 await login();
                 await reload();
               },
             )}
             {button("保存した端末で再接続", async () => {
+              setReview(undefined);
               await restore();
               await reload();
             })}
+            {manual &&
+              (review ? (
+                <View style={{ gap: 10 }}>
+                  <Text accessibilityRole="header" style={title}>
+                    参加申請・承認待ち
+                  </Text>
+                  <Text style={{ color }}>
+                    管理者にこの画面を見せ、照合番号をすべて確認してください。承認後、同じアカウントでログインしてください。
+                  </Text>
+                  <Text style={{ color, fontFamily: "monospace", fontSize: 19 }}>
+                    {review.receipt.match(/.{4}/g)?.join(" ")}
+                  </Text>
+                  <Text style={{ color }}>
+                    期限 {new Date(review.expires * 1000).toLocaleTimeString("ja-JP")} まで
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  <Text style={{ color }}>
+                    管理者の受付中にアカウントを選ぶと、本人確認のため識別子を照合し、申請情報を一時保管します。
+                  </Text>
+                  {button("参加を申請する", async () => {
+                    try {
+                      const pending = await requestAdmission();
+                      if (AppState.currentState === "active") setReview(pending);
+                    } catch {
+                      setMessage("申請できません。管理者に受付状況を確認してください。");
+                    }
+                  })}
+                </>
+              ))}
           </>
         ) : !family ? (
           <>
@@ -262,7 +305,7 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
                     const token = code.trim().replace(/^kaimemo:invite:/, "");
                     setCode("");
                     if (!/^[\w-]{43}$/.test(token)) throw Error();
-                    await review(token);
+                    await reviewInvitation(token);
                   })}
               </>
             ) : (
