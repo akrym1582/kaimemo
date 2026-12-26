@@ -19,3 +19,44 @@ test("SQLCipher 未搭載または鍵不正なら接続を閉じて保存しな�
     assert.deepEqual(events, key.startsWith("0") ? ["PRAGMA", "closed"] : ["closed"]);
   }
 });
+import { reconcile } from "./cipher.ts";
+for (const [reason, allowed] of [
+  ["除名", ["A.other"]],
+  ["退出", []],
+  ["端末失効", []],
+  ["アカウント変更", ["B.family"]],
+] as const)
+  test(`${reason}後に鍵、DB、索引を順に消去`, async () => {
+    const steps: string[] = [];
+    await reconcile(
+      "A.family",
+      [...allowed],
+      async () => {
+        steps.push("key");
+      },
+      async () => {
+        steps.push("db");
+      },
+      async () => {
+        steps.push("index");
+      },
+    );
+    assert.deepEqual(steps, ["key", "db", "index"]);
+  });
+test("DB消去失敗時は再試行用の索引を残す", async () => {
+  let cleared = false;
+  await assert.rejects(
+    reconcile(
+      "A.family",
+      [],
+      async () => {},
+      async () => {
+        throw Error();
+      },
+      async () => {
+        cleared = true;
+      },
+    ),
+  );
+  assert.equal(cleared, false);
+});

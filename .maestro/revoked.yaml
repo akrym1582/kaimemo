@@ -1,0 +1,12 @@
+appId: jp.kaimemo.e2e
+---
+- launchApp
+- tapOn: 家計簿
+- tapOn: 家族と端末
+- tapOn: 保存した端末で再接続
+- extendedWaitUntil:
+    visible: もう一度ログインしてください
+    timeout: 15000
+- assertNotVisible: わが家を開く
+- assertNotVisible: 暗号化して再読込済み
+- takeScreenshot: revoked

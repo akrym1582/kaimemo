@@ -1,13 +1,13 @@
 import { mode } from "./mode";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import { useState, useRef, useEffect } from "react";
+import { useCallback, useState, useRef, useEffect } from "react";
 import { Alert, AppState, Pressable, ScrollView, Text, View, useColorScheme } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { saveRegistration, StorageUnavailable } from "./database";
+import { saveRegistration, StorageUnavailable, purgeExcept } from "./database";
 import { api, login, restore, Reauthenticate, forget } from "./session";
 
-type Family = { name: string; id: string; role: "owner" | "member" };
+type Family = { name: string; id: string; deleting?: number; role: "owner" | "member" };
 type Me = { device: string; devices: { id: string }[]; families: Family[] };
 type Member = { role: string; user_id: string };
 const qrPrefix = "kaimemo:invite:";
@@ -25,22 +25,22 @@ export function FamilyPanel({ close }: { close: () => void }) {
   const lock = useRef(false);
   const cameraLock = useRef(false);
   const scroll = useRef<ScrollView>(null);
-  function reset() {
+  const reset = useCallback(() => {
     setQR("");
     setScan(false);
     setMembers([]);
     setFamily(undefined);
     setMe(undefined);
-  }
+  }, []);
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
       if (state !== "active") {
-        setQR("");
-        setScan(false);
+        reset();
+        setMessage("");
       }
     });
     return () => subscription.remove();
-  }, []);
+  }, [reset]);
   useEffect(() => {
     if (!qr) return;
     const timer = setTimeout(() => setQR(""), 590000);
@@ -54,10 +54,17 @@ export function FamilyPanel({ close }: { close: () => void }) {
     setMessage("");
     try {
       await action();
+      if (AppState.currentState !== "active") reset();
     } catch (error) {
       reset();
+      if (error instanceof Reauthenticate) await forget().catch(() => undefined);
+      try {
+        await purgeExcept();
+      } catch {
+        setMessage("端末データの消去を再試行してください");
+        return;
+      }
       if (error instanceof Reauthenticate) {
-        await forget().catch(() => undefined);
         setMessage("もう一度ログインしてください");
       } else if (error instanceof StorageUnavailable)
         setMessage("暗号化を確認できません。端末への保存を停止しました。");
@@ -97,11 +104,18 @@ export function FamilyPanel({ close }: { close: () => void }) {
   }
   async function reload() {
     reset();
-    setMe(await api("/me"));
+    const next: Me = await api("/me");
+    await purgeExcept(next.families.filter((f) => !f.deleting).map((f) => f.id));
+    setMe(next);
   }
   async function select(f: Family) {
     const root = `/families/${f.id}`;
-    const { label } = await api(`${root}/registration`);
+    let { label } = await api(`${root}/registration`);
+    if (label === null && f.role === "owner") {
+      await api(`${root}/registration`, "PUT", { label: f.name });
+      label = (await api(`${root}/registration`)).label;
+    }
+    if (!label) throw Error("Registration pending");
     await saveRegistration(f.id, label);
     setMembers(await api(`${root}/members`));
     setFamily(f);
@@ -110,7 +124,7 @@ export function FamilyPanel({ close }: { close: () => void }) {
   async function create() {
     const name = "わが家";
     const { id } = await api("/families", "POST", { name });
-    await api(`/families/${id}/registration`, "PUT", { label: name });
+
     await reload();
     await select({ id, name, role: "owner" });
   }
@@ -154,6 +168,7 @@ export function FamilyPanel({ close }: { close: () => void }) {
         {!me ? (
           <>
             {button(mode === "e2e" ? "架空アカウントでログイン" : "Google でログイン", async () => {
+              await purgeExcept();
               await login();
               await reload();
             })}
@@ -165,7 +180,18 @@ export function FamilyPanel({ close }: { close: () => void }) {
         ) : !family ? (
           <>
             <Text style={{ color }}>端末の署名を確認しました</Text>
-            {me.families.map((f) => button(`${f.name}を開く`, () => select(f), f.id))}
+            {me.families.map((f) =>
+              f.deleting
+                ? button(
+                    `${f.name}の削除を再開`,
+                    async () => {
+                      await api(`/families/${f.id}/remove`, "DELETE");
+                      await reload();
+                    },
+                    f.id,
+                  )
+                : button(`${f.name}を開く`, () => select(f), f.id),
+            )}
             {button("家族を作成", create)}
             {button("招待 QR を読み取る", async () => {
               if (!permission?.granted && !(await requestPermission()).granted) throw Error();

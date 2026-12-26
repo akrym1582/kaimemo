@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { HTTPException } from "hono/http-exception";
-import { type Api, authorize, digest, login, now, rotate, secret } from "./identity";
+import { type Api, authorize, digest, login, proof, now, rotate, secret } from "./identity";
 
 const routes = new Hono<Api>();
 routes.use("*", async (c, next) => {
@@ -9,11 +9,12 @@ routes.use("*", async (c, next) => {
   await next();
 });
 routes.post("/auth/challenge", async (c) => {
+  const jkt = await proof(c);
   const nonce = secret(),
     db = c.env.DB;
   await db.batch([
     db.prepare("DELETE FROM challenges WHERE expires<=?").bind(now()),
-    db.prepare("INSERT INTO challenges VALUES (?,?)").bind(await digest(nonce), now() + 180),
+    db.prepare("INSERT INTO challenges VALUES (?,?,?)").bind(await digest(nonce), now() + 180, jkt),
   ]);
   return c.json({ nonce });
 });
@@ -36,7 +37,7 @@ routes.get("/v1/me", async (c) => {
     db.prepare("SELECT id FROM devices WHERE user_id=? AND revoked=0").bind(sub),
     db
       .prepare(
-        "SELECT f.id,f.name,m.role FROM families f JOIN members m ON m.family=f.id WHERE m.user_id=?",
+        "SELECT f.id,f.name,m.role,f.deleting FROM families f JOIN members m ON m.family=f.id WHERE m.user_id=? AND (f.deleting=0 OR m.role='owner')",
       )
       .bind(sub),
   ]);
@@ -62,7 +63,7 @@ routes.post("/v1/families", async (c) => {
   const id = crypto.randomUUID(),
     db = c.env.DB;
   await db.batch([
-    db.prepare("INSERT INTO families VALUES(?,?)").bind(id, name),
+    db.prepare("INSERT INTO families(id,name) VALUES(?,?)").bind(id, name),
     db.prepare("INSERT INTO members VALUES(?,?,'owner')").bind(id, c.var.principal.sub),
   ]);
   return c.json({ id });
@@ -71,7 +72,7 @@ const invitation = z.object({ token: z.string().regex(/^[\w-]{43}$/) });
 routes.post("/v1/inspect", async (c) => {
   const { token } = invitation.parse(await c.req.json());
   const family = await c.env.DB.prepare(
-    "SELECT f.name,f.id FROM invitations i JOIN families f ON i.family=f.id WHERE i.hash=? AND i.expires>?",
+    "SELECT f.name,f.id FROM invitations i JOIN families f ON i.family=f.id WHERE f.deleting=0 AND i.hash=? AND i.expires>?",
   )
     .bind(await digest(token), now())
     .first();
@@ -83,7 +84,7 @@ routes.post("/v1/accept", async (c) => {
   const sub = c.var.principal.sub;
   const accepted =
     await c.env.DB.prepare(`UPDATE invitations SET accepted_by=? WHERE hash=? AND expires>? AND accepted_by IS NULL
- AND family NOT IN (SELECT family FROM members WHERE user_id=?) RETURNING family`)
+ AND family IN (SELECT id FROM families WHERE deleting=0) AND family NOT IN (SELECT family FROM members WHERE user_id=?) RETURNING family`)
       .bind(sub, await digest(token), now(), sub)
       .first();
   if (!accepted) throw new HTTPException(403);
@@ -93,13 +94,15 @@ routes.use("/v1/families/:id/*", async (c, next) => {
   const id = c.req.param("id"),
     { sub, sid } = c.var.principal;
   const member = await c.env.DB.withSession("first-primary")
-    .prepare(`SELECT m.role FROM members m
+    .prepare(`SELECT m.role,f.deleting FROM members m JOIN families f ON f.id=m.family
  JOIN users u ON u.id=m.user_id JOIN devices d ON d.user_id=u.id JOIN sessions s ON s.device=d.id
  WHERE m.family=? AND m.user_id=? AND s.id=? AND u.disabled=0 AND d.revoked=0 AND s.revoked=0 AND s.expires>?`)
     .bind(id, sub, sid, now())
-    .first<{ role: string }>();
+    .first<{ role: string; deleting: number }>();
   if (
     !member ||
+    (member.deleting &&
+      !(member.role === "owner" && c.req.method === "DELETE" && c.req.path.endsWith("/remove"))) ||
     (member.role !== "owner" &&
       c.req.method !== "GET" &&
       !(c.req.method === "POST" && c.req.path.endsWith("/leave")))
@@ -152,8 +155,10 @@ routes.get("/v1/families/:id/registration", async (c) => {
 });
 routes.delete("/v1/families/:id/remove", async (c) => {
   const id = c.req.param("id");
-  await c.env.DB.prepare("DELETE FROM families WHERE id=?").bind(id).run();
+  // Stop new operations before clearing the DO. A failure preserves the owner's retry path.
+  await c.env.DB.prepare("UPDATE families SET deleting=1 WHERE id=?").bind(id).run();
   await c.env.FAMILY_DB.getByName(id).erase();
+  await c.env.DB.prepare("DELETE FROM families WHERE id=? AND deleting=1").bind(id).run();
   return c.json({ ok: true });
 });
 export default routes;

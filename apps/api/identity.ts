@@ -132,8 +132,8 @@ export async function login(c: RequestContext, idToken: string) {
   requireAuth(payload.aud === audience);
   const user = await digest(`google:${sub}`);
   const result = await db
-    .prepare("DELETE FROM challenges WHERE hash=? AND expires>?")
-    .bind(await digest(nonce), now())
+    .prepare("DELETE FROM challenges WHERE hash=? AND expires>? AND jkt=?")
+    .bind(await digest(nonce), now(), jkt)
     .run();
   requireAuth(result.meta.changes === 1);
   const sid = crypto.randomUUID(),

@@ -50,6 +50,15 @@ class DeviceModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("KaimemoDevice")
+    AsyncFunction("eraseRegistration") { scope: String ->
+      require(scope.matches(Regex("[a-f0-9]{64}")))
+      val dir = java.io.File(requireNotNull(appContext.reactContext).filesDir, "SQLite")
+      for (suffix in listOf("", "-journal", "-wal", "-shm")) {
+        val file = java.io.File(dir, "$scope.db$suffix")
+        check(!file.exists() || file.delete())
+      }
+      true
+    }
     AsyncFunction("key") { create: Boolean ->
       val keys = store()
       if (!keys.containsAlias(alias)) {

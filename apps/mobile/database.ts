@@ -4,17 +4,36 @@ import * as vault from "expo-secure-store";
 import { openDatabaseAsync } from "expo-sqlite";
 import { identity } from "./session";
 
-import { StorageUnavailable, unlock } from "./cipher";
+import { requireNativeModule } from "expo";
+import { StorageUnavailable, unlock, reconcile } from "./cipher";
 export { StorageUnavailable };
 async function open(file: string, key: string) {
   return unlock(await openDatabaseAsync(file, { useNewConnection: true }), key);
 }
+const pointer = "registration.current";
+const scopeFor = (family: string) =>
+  Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, `${identity()}:${family}`);
+export async function purgeExcept(ids: string[] = []) {
+  const allowed = await Promise.all(ids.map(scopeFor));
+  await reconcile(
+    await vault.getItemAsync(pointer),
+    allowed,
+    async (scope) => {
+      const slot = `database.${scope}`;
+      await vault.deleteItemAsync(slot);
+      if ((await vault.getItemAsync(slot)) !== null) throw new StorageUnavailable();
+    },
+    async (scope) => {
+      await requireNativeModule("KaimemoDevice").eraseRegistration(scope);
+    },
+    () => vault.deleteItemAsync(pointer),
+  );
+}
 export async function saveRegistration(family: string, label: string) {
   try {
-    const scope = await Crypto.digestStringAsync(
-      Crypto.CryptoDigestAlgorithm.SHA256,
-      `${identity()}:${family}`,
-    );
+    await purgeExcept([family]);
+    const scope = await scopeFor(family);
+    await vault.setItemAsync(pointer, scope);
     const file = `${scope}.db`,
       slot = `database.${scope}`;
     let key = await vault.getItemAsync(slot);

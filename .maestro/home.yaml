@@ -2,6 +2,14 @@ appId: ${APP_ID}
 ---
 - launchApp:
     clearState: true
+# AOSP can show its own slow-start prompt on a cold KVM runner.
+# Match System UI only. Never dismiss an app crash or app ANR.
+- runFlow:
+    when:
+      visible: "「システム UI」は応答していません"
+    commands:
+      - takeScreenshot: system-ui-wait
+      - tapOn: "待機"
 - extendedWaitUntil:
     visible: "${BANNER}"
     timeout: 20000

@@ -1,69 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
-import { exportJWK, generateKeyPair, SignJWT } from "jose";
-const origin = "https://127.0.0.1:8787";
-async function send(url, method, body, headers = {}, status = 200) {
-  const response = await fetch(url, {
-    method,
-    body: body && JSON.stringify(body),
-    headers: { ...headers, "Content-Type": "application/json" },
-  });
-  assert.equal(
-    response.status,
-    status,
-    `${method} ${url} expected ${status} got ${response.status}`,
-  );
-  return response.json();
-}
-async function device() {
-  const { privateKey, publicKey } = await generateKeyPair("ES256");
-  const jwk = await exportJWK(publicKey);
-  let tokens;
-  async function call(path, method = "GET", body, status = 200, override = {}, session = tokens) {
-    const access = path.startsWith("/v1/") ? session.access : undefined;
-    const jwt = await new SignJWT({
-      htm: method,
-      htu: origin + path,
-      jti: randomUUID(),
-      iat: Math.floor(Date.now() / 1000),
-      ...(access ? { ath: createHash("sha256").update(access).digest("base64url") } : {}),
-      ...override,
-    })
-      .setProtectedHeader({ alg: "ES256", typ: "dpop+jwt", jwk })
-      .sign(privateKey);
-    return send(
-      origin + path,
-      method,
-      body,
-      { DPoP: jwt, ...(access ? { Authorization: `DPoP ${access}` } : {}) },
-      status,
-    );
-  }
-  async function login(sub, fault, status = 200) {
-    const { nonce } = await send(`${origin}/auth/challenge`, "POST");
-    const body = await send("https://127.0.0.1:8788/", "POST", { sub, nonce, fault });
-    const result = await call("/auth/google", "POST", body, status);
-    if (status === 200) tokens = result;
-    return body;
-  }
-  async function refresh(old = tokens.refresh, status = 200) {
-    const result = await call("/auth/refresh", "POST", { refresh: old }, status);
-    if (status === 200) tokens = result;
-  }
-  return {
-    call,
-    login,
-    refresh,
-    get tokens() {
-      return tokens;
-    },
-  };
-}
+import { randomUUID } from "node:crypto";
+import { device, send, origin } from "./device-client.mjs";
 test("Google ID signature, audience, issuer, lifetime and one-use nonce", async () => {
   const a = await device();
   for (const fault of ["signature", "issuer", "audience", "iat", "expiration", "nonce"])
     await a.login("A", fault, 401);
+  await send(`${origin}/auth/challenge`, "POST", undefined, {}, 401);
+  const thief = await device();
+  const challenge = await a.call("/auth/challenge", "POST");
+  const stolen = await send("https://127.0.0.1:8788/", "POST", { ...challenge, sub: "A" });
+  await thief.call("/auth/google", "POST", stolen, 401);
+  await a.call("/auth/google", "POST", stolen);
+  await a.call("/auth/google", "POST", stolen, 401);
   const body = await a.login("A");
   await a.call("/auth/google", "POST", body, 401);
 });
@@ -109,6 +58,7 @@ test("D1 role and membership before family SQLite, invite race, removal, leave a
   const create = async (dev, name) => {
     const { id } = await dev.call("/v1/families", "POST", { name });
     const root = `/v1/families/${id}`;
+    assert.deepEqual(await dev.call(`${root}/registration`), { label: null });
     await dev.call(`${root}/registration`, "PUT", { label: name });
     return root;
   };
@@ -152,7 +102,7 @@ test("expired QR and sessions fail against the same local D1", async () => {
   const { id } = await a.call("/v1/families", "POST", { name: "expired" });
   const invite = await a.call(`/v1/families/${id}/invite`, "POST");
   // Age the records via local D1 only. No test-only endpoints or authentication bypass.
-  function age(table) {
+  function execute(command) {
     execFileSync(
       "pnpm",
       [
@@ -167,14 +117,43 @@ test("expired QR and sessions fail against the same local D1", async () => {
         "--persist-to",
         state,
         "--command",
-        `UPDATE ${table} SET expires=1`,
+        command,
       ],
       { stdio: "pipe" },
     );
   }
-  age("invitations");
+  execute("UPDATE invitations SET expires=1");
   await b.call("/v1/accept", "POST", invite, 403);
-  age("sessions");
+  // Reproduce interruption after the D1 marker and before DO erasure.
+  execute("UPDATE families SET deleting=1 WHERE name='expired'");
+  await a.call(`/v1/families/${id}/registration`, "GET", undefined, 403);
+  await a.call(`/v1/families/${id}/invite`, "POST", undefined, 403);
+  assert.equal((await a.call("/v1/me")).families.find((f) => f.id === id).deleting, 1);
+  await a.call(`/v1/families/${id}/remove`, "DELETE");
+  assert.equal(
+    (await a.call("/v1/me")).families.some((f) => f.id === id),
+    false,
+  );
+  execute("UPDATE sessions SET expires=1");
   await a.call("/v1/me", "GET", undefined, 401);
   await b.refresh(undefined, 401);
+});
+
+test("same Android key, different account cannot inherit membership or revoke other account", async () => {
+  const a = await device();
+  await a.login("A");
+  const me = await a.call("/v1/me");
+  const { id } = await a.call("/v1/families", "POST", { name: "A" });
+  await a.login("C");
+  const other = await a.call("/v1/me");
+  assert.notEqual(me.device, other.device);
+  assert.equal(
+    other.families.some((f) => f.id === id),
+    false,
+  );
+  await a.call(`/v1/devices/${me.device}`, "DELETE", undefined, 403);
+  await a.call(`/v1/families/${id}/registration`, "GET", undefined, 403);
+  await a.login("A");
+  await a.call(`/v1/families/${id}/registration`, "PUT", { label: "recovered" });
+  assert.deepEqual(await a.call(`/v1/families/${id}/registration`), { label: "recovered" });
 });

@@ -29,8 +29,10 @@ export async function forget() {
 }
 async function request(path: string, method: string, body?: unknown, access?: string) {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (path !== "/auth/challenge") {
-    const { x, y } = await native.key(false);
+  {
+    const { x, y } = await native.key(false).catch(() => {
+      throw new Reauthenticate();
+    });
     const ath = access
       ? (
           await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, access, {
@@ -68,8 +70,8 @@ async function persist(result: unknown) {
 }
 export async function login() {
   await forget();
-  const { nonce } = await request("/auth/challenge", "POST");
   await native.key(true);
+  const { nonce } = await request("/auth/challenge", "POST");
   let idToken: string;
   if (mode === "e2e") {
     const response = await fetch("https://127.0.0.1:8788", {

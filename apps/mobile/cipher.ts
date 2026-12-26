@@ -20,3 +20,17 @@ export async function unlock<T extends Connection>(db: T, key: string) {
     throw error;
   }
 }
+
+// Only one local registration is retained. A failed purge keeps the pointer for retry.
+export async function reconcile(
+  current: string | null,
+  allowed: string[],
+  removeKey: (scope: string) => Promise<void>,
+  removeFiles: (scope: string) => Promise<void>,
+  clear: () => Promise<void>,
+) {
+  if (!current || allowed.includes(current)) return;
+  await removeKey(current);
+  await removeFiles(current);
+  await clear();
+}
