@@ -1,5 +1,11 @@
 appId: jp.kaimemo.e2e
 ---
+# The offline message moves the picker below the camera button.
+- extendedWaitUntil:
+    visible: 接続待ち
+    timeout: 35000
+- scrollUntilVisible:
+    element: 画像を選択
 - tapOn: 画像を選択
 - extendedWaitUntil:
     visible: ".*Receipt.*"

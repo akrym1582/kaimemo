@@ -1,7 +1,15 @@
-appId: jp.kaimemo.e2e
+appId: ${APP_ID}
 ---
 - tapOn: 家族の家計簿を開く
 - extendedWaitUntil:
     visible: "1,200 円"
     timeout: 15000
 - takeScreenshot: ledger
+- runFlow:
+    when:
+      true: ${APP_ID == 'jp.kaimemo.manual'}
+    commands:
+      - assertNotVisible: 取込
+      - assertNotVisible: 特売
+      - assertNotVisible: レシートを撮る
+      - assertVisible: 手入力で登録

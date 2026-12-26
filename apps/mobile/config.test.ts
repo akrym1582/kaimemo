@@ -73,3 +73,20 @@ test("承認記録と Android・Worker の一致を必須にする", () => {
   ])
     assert.throws(() => checkPins(pins, pins, { ...worker, ...override }));
 });
+
+test("手入力専用ビルドは HTTPS のみでカメラと共有受信を許可しない", () => {
+  const before = process.env;
+  try {
+    process.env = { NODE_ENV: "test", EXPO_PUBLIC_MODE: "manual" };
+    const { android, plugins } = app();
+    assert.equal(android.package, "jp.kaimemo.manual");
+    assert.deepEqual(android.intentFilters, []);
+    for (const perm of ["CAMERA", "READ_MEDIA_IMAGES", "READ_EXTERNAL_STORAGE", "RECORD_AUDIO"])
+      assert.ok(android.blockedPermissions.includes(`android.permission.${perm}`));
+    assert.ok(!android.blockedPermissions.includes("android.permission.INTERNET"));
+    assert.ok(!plugins.some((p: unknown) => Array.isArray(p) && p[0] === "expo-camera"));
+    assert.ok(plugins.some((p: unknown) => typeof p === "function" && p.name === "localTrust"));
+  } finally {
+    process.env = before;
+  }
+});

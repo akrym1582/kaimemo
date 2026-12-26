@@ -18,7 +18,7 @@ env:
 jobs:
   android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v6
         with:
@@ -38,6 +38,7 @@ jobs:
           pnpm test | tee evidence/tests.txt
           pnpm test:security | tee evidence/security.txt
           pnpm test:manual | tee evidence/manual.txt
+          pnpm test:pilot
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -117,6 +118,10 @@ jobs:
           bash scripts/build.sh e2e
       - name: Connected emulator with local Wrangler
         run: pnpm test:e2e
+      - name: Manual-only Android with a second synthetic client and isolated Worker
+        run: |
+          bash scripts/build.sh manual
+          bash scripts/e2e.sh manual
       - name: Sign and smoke-test offline demo
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |

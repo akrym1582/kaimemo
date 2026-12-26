@@ -1,16 +1,16 @@
-import { mode } from "./mode";
 import { requireNativeModule } from "expo";
 import * as Crypto from "expo-crypto";
 import * as vault from "expo-secure-store";
 import { Base64 } from "js-base64";
 import { z } from "zod";
+import { obtain, origin } from "./issuer";
 
 const native = requireNativeModule<{
   key(create: boolean): Promise<{ x: string; y: string; hardware: boolean }>;
   sign(input: string): Promise<string>;
   google(clientId: string, nonce: string): Promise<string>;
 }>("KaimemoDevice");
-const origin = "https://127.0.0.1:8787";
+
 const encode = (data: unknown) => Base64.encodeURI(JSON.stringify(data));
 const keyName = "session.refresh";
 const session = z.object({
@@ -78,18 +78,7 @@ export async function login() {
   await forget();
   await native.key(true);
   const { nonce } = await request("/auth/challenge", "POST");
-  let idToken: string;
-  if (mode === "e2e") {
-    const response = await fetch("https://127.0.0.1:8788", {
-      method: "POST",
-      body: JSON.stringify({ nonce }),
-    });
-    idToken = (await response.json()).idToken;
-  } else {
-    const id = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID;
-    if (mode !== "dev" || !id) throw Error("Google client missing");
-    idToken = await native.google(id, nonce);
-  }
+  const idToken = await obtain(native, nonce);
   await persist(await request("/auth/google", "POST", { idToken }));
 }
 async function renew() {

@@ -1,31 +1,31 @@
-import { seedId, receiptId } from "./samples";
-import { useShare } from "./share";
-import { Offers } from "./Offers";
-import { Receipt } from "./Receipt";
-import { tabs, icons } from "./tabs";
-import { operation, type Entry, type Row, type Operation, type Purchase } from "@kaimemo/contracts";
+import { type Entry, type Operation, operation, type Purchase, type Row } from "@kaimemo/contracts";
 import { amount, monthly, overlay, prices, productKey, tokyoMonth } from "@kaimemo/domain";
 import { randomUUID } from "expo-crypto";
-import { useState, useRef, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert,
   AppState,
   BackHandler,
-  Pressable,
   Image,
   Keyboard,
+  Pressable,
   ScrollView,
   StatusBar,
   Text,
   TextInput,
-  View,
   useColorScheme,
+  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import useSWR from "swr";
+import { manualOnly, mode } from "./mode";
+import { Offers } from "./Offers";
 import type { Book } from "./outbox";
+import { Receipt } from "./Receipt";
+import { receiptId, seedId } from "./samples";
+import { useShare } from "./share";
 import { synchronizer } from "./sync";
-import { mode } from "./mode";
+import { icons, tabs } from "./tabs";
 
 const line = () => ({ name: "", quantity: "1", yen: "", size: "1", unit: "個" });
 const today = () => new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
@@ -596,7 +596,7 @@ export function Ledger({ family, name, start, close }: Props) {
                           {action("見本チラシ", () => go("特売"))}
                         </View>
                       )}
-                      {family && (
+                      {family && !manualOnly && (
                         <View style={rowStyle}>
                           {action(book.scan ? "未確定のレシート" : "レシートを撮る", () => {
                             camera(!book.scan);
@@ -815,6 +815,7 @@ export function Ledger({ family, name, start, close }: Props) {
       {!draft && !existing && !blocked && (
         <View style={{ flexDirection: "row", backgroundColor: card.backgroundColor }}>
           {tabs.map((label, index) => {
+            if (manualOnly && (label === "特売" || label === "取込")) return null;
             const Icon = icons[index];
             const active = label === tab || (tab === "履歴" && label === "家計簿");
             return (

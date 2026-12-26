@@ -9,10 +9,11 @@
   "scripts": {
     "lint": "biome lint apps packages scripts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test packages/*/*.test.ts apps/mobile/*.test.ts && pnpm test:api",
+    "test": "node --test packages/*/*.test.ts apps/mobile/*.test.ts scripts/admission.test.mjs && pnpm test:api",
     "test:api": "pnpm --filter @kaimemo/api exec vitest run",
     "db:migrate": "pnpm --filter @kaimemo/api exec wrangler d1 migrations apply DB --local",
     "test:security": "bash scripts/security.sh",
+    "test:pilot": "pnpm --filter @kaimemo/api exec wrangler deploy --dry-run --config wrangler.pilot.jsonc",
     "test:manual": "bash scripts/manual-test.sh",
     "dev:api": "pnpm --filter @kaimemo/api dev",
     "test:e2e": "bash scripts/e2e.sh"

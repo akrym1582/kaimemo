@@ -32,7 +32,8 @@ adb shell wm size reset
 adb shell wm size > "$out/device.txt"
 adb shell wm density >> "$out/device.txt"
 sleep 5
-if [[ $mode == e2e ]]; then
+if [[ $mode == manual ]];then export MANUAL_TEST=yes;fi
+if [[ $mode == e2e || $mode == manual ]]; then
  # Verify the device settings after the preceding demo on PR runs.
  test "$(adb shell settings get system font_scale)" = 1.0
  if grep -q 'Override size' "$out/device.txt";then exit 1;fi
@@ -95,6 +96,31 @@ if [[ $mode == demo ]];then
  if(b.length!==16||b.toString().startsWith("SQLite format 3"))process.exit(1)
  console.log("Encrypted database header check passed")' > database-check.txt
  for image in home demo-entry review raw saved history offer price list dark restored deleted reset;do test -s "$image.png";done
+ exit 0
+fi
+if [[ $mode == manual ]];then
+ export NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt"
+ run_flow manual-start
+ node "$project/scripts/ledger-peer.mjs" seed > ledger.txt
+ run_flow open
+ adb reverse --remove tcp:8787
+ run_flow ledger
+ run_flow cold-offline
+ adb reverse tcp:8787 tcp:8787
+ adb shell pkill -INT screenrecord || true
+ sleep 2
+ adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
+ run_flow resume
+ node "$project/scripts/ledger-peer.mjs" check >> ledger.txt
+ adb exec-out "head -c 16 /data/data/$app/files/SQLite/*.db" | node -e '
+ const b=require("node:fs").readFileSync(0)
+ if(b.length!==16||b.toString().startsWith("SQLite format 3"))process.exit(1)
+ console.log("Encrypted database header check passed")' > database-check.txt
+ node "$project/scripts/revoke.mjs"
+ run_flow revoked
+ test -z "$(adb shell "find /data/data/$app/files/SQLite -name '*.db*'")"
+ echo "Local registration removed on revocation" >> database-check.txt
+ for screenshot in start family ledger keyboard manual queued cold-offline synced prices shared-list revoked;do test -s "$screenshot.png";done
  exit 0
 fi
 run_flow home
