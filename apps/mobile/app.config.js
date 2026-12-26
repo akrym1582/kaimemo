@@ -43,12 +43,22 @@ function localTrust(config) {
 
 module.exports = () => {
   const mode = process.env.EXPO_PUBLIC_MODE;
+  let origin;
   if (mode === "preview") {
-    require("./preview-config.cjs")(process.env);
-    throw Error("Family preview disabled pending approval, origin pinning and signing");
+    const { pins } = require("./preview-config.cjs")(process.env);
+    const approved = require("../../packages/contracts/approval.ts").approvedPilot();
+    if (!approved) throw Error("Family preview disabled pending approval");
+    const { checkPins } = require("../../packages/contracts/preview.ts");
+    checkPins(approved, pins, {
+      origin: pins.origin,
+      GOOGLE_CLIENT_ID: pins.web,
+      GOOGLE_ANDROID_CLIENT_ID: pins.android,
+    });
+    origin = pins.origin;
   }
-  if (!["demo", "e2e", "dev"].includes(mode))
-    throw new Error("Specify demo, e2e or dev. Production builds are disabled.");
+  if (!["demo", "e2e", "dev", "manual", "preview"].includes(mode))
+    throw new Error("Specify demo, manual, e2e or dev. Production builds are disabled.");
+  const manual = mode === "manual" || mode === "preview";
   return {
     name: `kaimemo ${mode}`,
     slug: "kaimemo",
@@ -60,7 +70,7 @@ module.exports = () => {
       versionCode: 2,
       allowBackup: false,
       intentFilters:
-        mode === "demo"
+        mode === "demo" || manual
           ? []
           : [
               {
@@ -72,10 +82,10 @@ module.exports = () => {
               },
             ],
       blockedPermissions: [
-        ...(mode === "demo"
+        ...(mode === "demo" || manual
           ? [
               "CAMERA",
-              "INTERNET",
+              ...(manual ? ["READ_MEDIA_VISUAL_USER_SELECTED"] : ["INTERNET"]),
               "ACCESS_NETWORK_STATE",
               "ACCESS_WIFI_STATE",
               "SYSTEM_ALERT_WINDOW",
@@ -100,8 +110,9 @@ module.exports = () => {
     plugins: [
       "expo-secure-store",
       ["expo-sqlite", { useSQLCipher: true }],
-      ["expo-camera", { recordAudioAndroid: false }],
-      ...(mode === "demo" ? [demoEntry] : [localTrust]),
+      ...(manual ? [demoEntry] : [["expo-camera", { recordAudioAndroid: false }]]),
+      ...(mode === "demo" ? [demoEntry] : mode === "preview" ? [] : [localTrust]),
+      ...(manual ? [[require("./fixed-network.cjs"), { origin }]] : []),
       ...(mode === "dev" ? ["expo-dev-client"] : []),
     ],
   };

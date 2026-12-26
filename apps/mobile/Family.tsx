@@ -1,32 +1,35 @@
-import { mode } from "./mode";
 import { CameraView, useCameraPermissions } from "expo-camera";
-import { useCallback, useState, useRef, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  StatusBar,
   Alert,
   AppState,
   Pressable,
   ScrollView,
+  StatusBar,
   Text,
-  View,
+  TextInput,
   useColorScheme,
+  View,
 } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { saveRegistration, StorageUnavailable, purgeExcept } from "./database";
-import { api, login, restore, Denied, Reauthenticate, forget } from "./session";
+import { purgeExcept, StorageUnavailable, saveRegistration } from "./database";
+import { manualOnly, mode } from "./mode";
+import { api, Denied, forget, login, Reauthenticate, restore } from "./session";
 
 type Family = { name: string; id: string; deleting?: number; role: "owner" | "member" };
 type Me = { device: string; devices: { id: string }[]; families: Family[] };
 type Member = { role: string; user_id: string };
 const qrPrefix = "kaimemo:invite:";
-export function FamilyPanel({ close, open }: { close: () => void; open: (f: Family) => void }) {
+export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Family) => void }) {
   const dark = useColorScheme() === "dark";
   const color = dark ? "#EDF4FF" : "#132848";
   const [me, setMe] = useState<Me>();
   const [family, setFamily] = useState<Family>();
   const [members, setMembers] = useState<Member[]>([]);
   const [message, setMessage] = useState("");
+  const manual = manualOnly;
+  const [code, setCode] = useState("");
   const [qr, setQR] = useState("");
   const [scan, setScan] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
@@ -36,6 +39,7 @@ export function FamilyPanel({ close, open }: { close: () => void; open: (f: Fami
   const scroll = useRef<ScrollView>(null);
   const reset = useCallback(() => {
     setQR("");
+    setCode("");
     setScan(false);
     setMembers([]);
     setFamily(undefined);
@@ -159,19 +163,22 @@ export function FamilyPanel({ close, open }: { close: () => void; open: (f: Fami
     await run(async () => {
       if (!data.startsWith(qrPrefix)) throw Error();
       const token = data.slice(qrPrefix.length);
-      const { name } = await api("/inspect", "POST", { token });
-      Alert.alert("家族に参加", name, [
-        { text: "取消", style: "cancel" },
-        {
-          text: "参加する",
-          onPress: () =>
-            run(async () => {
-              await api("/accept", "POST", { token });
-              await reload();
-            }),
-        },
-      ]);
+      await review(token);
     });
+  }
+  async function review(token: string) {
+    const { name } = await api("/inspect", "POST", { token });
+    Alert.alert("家族に参加", name, [
+      { text: "取消", style: "cancel" },
+      {
+        text: "参加する",
+        onPress: () =>
+          run(async () => {
+            await api("/accept", "POST", { token });
+            await reload();
+          }),
+      },
+    ]);
   }
   const root = `/families/${family?.id}`;
   const title = { color, fontSize: 22, fontWeight: "bold" } as const;
@@ -180,9 +187,16 @@ export function FamilyPanel({ close, open }: { close: () => void; open: (f: Fami
       <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
       <ScrollView ref={scroll} contentContainerStyle={{ padding: 20, gap: 14 }}>
         <Text accessibilityRole="header" style={title}>
-          家族と端末
+          {manual ? "かいメモ ・ 手入力" : "家族と端末"}
         </Text>
-        <Text style={{ color }}>ローカル試験用・合成データ限定</Text>
+        {manual && !me && (
+          <Text style={{ color, fontSize: 16 }}>
+            家族で家計簿と買い物リストを共有します。初回はログイン、次回は再接続を選んでください。
+          </Text>
+        )}
+        <Text style={{ color }}>
+          {mode === "preview" ? "家族試用・架空の記録のみ" : "ローカル試験用・合成データ限定"}
+        </Text>
         {busy ? (
           <Text style={{ color }}>確認中…</Text>
         ) : message ? (
@@ -192,10 +206,15 @@ export function FamilyPanel({ close, open }: { close: () => void; open: (f: Fami
         ) : null}
         {!me ? (
           <>
-            {button(mode === "e2e" ? "架空アカウントでログイン" : "Google でログイン", async () => {
-              await login();
-              await reload();
-            })}
+            {button(
+              mode === "e2e" || mode === "manual"
+                ? "架空アカウントでログイン"
+                : "Google でログイン",
+              async () => {
+                await login();
+                await reload();
+              },
+            )}
             {button("保存した端末で再接続", async () => {
               await restore();
               await reload();
@@ -217,11 +236,42 @@ export function FamilyPanel({ close, open }: { close: () => void; open: (f: Fami
                 : button(`${f.name}を開く`, () => select(f), f.id),
             )}
             {button("家族を作成", create)}
-            {button("招待 QR を読み取る", async () => {
-              if (!permission?.granted && !(await requestPermission()).granted) throw Error();
-              cameraLock.current = false;
-              setScan(true);
-            })}
+            {manual ? (
+              <>
+                <Text style={{ color }}>招待された方は管理者の招待コードを入力してください。</Text>
+                <TextInput
+                  testID="invitation-code"
+                  accessibilityLabel="招待コード"
+                  secureTextEntry
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  maxLength={80}
+                  value={code}
+                  onChangeText={setCode}
+                  style={{
+                    color,
+                    borderWidth: 1,
+                    borderColor: color,
+                    borderRadius: 12,
+                    minHeight: 50,
+                    padding: 10,
+                  }}
+                />
+                {!!code &&
+                  button("参加先を確認", async () => {
+                    const token = code.trim().replace(/^kaimemo:invite:/, "");
+                    setCode("");
+                    if (!/^[\w-]{43}$/.test(token)) throw Error();
+                    await review(token);
+                  })}
+              </>
+            ) : (
+              button("招待 QR を読み取る", async () => {
+                if (!permission?.granted && !(await requestPermission()).granted) throw Error();
+                cameraLock.current = false;
+                setScan(true);
+              })
+            )}
             {scan && (
               <CameraView
                 style={{ height: 250 }}
@@ -266,6 +316,9 @@ export function FamilyPanel({ close, open }: { close: () => void; open: (f: Fami
                     style={{ alignItems: "center", padding: 16, backgroundColor: "white", gap: 8 }}
                   >
                     <QRCode value={qrPrefix + qr} size={180} />
+                    {manual && (
+                      <Text style={{ color: "#132848", fontFamily: "monospace" }}>{qr}</Text>
+                    )}
                     <Text style={{ color: "#132848" }}>10分以内・1回限り</Text>
                   </View>
                 ) : null}
@@ -299,10 +352,11 @@ export function FamilyPanel({ close, open }: { close: () => void; open: (f: Fami
             )}
           </>
         )}
-        {button("家計簿へ戻る", async () => {
-          reset();
-          close();
-        })}
+        {close &&
+          button("家計簿へ戻る", async () => {
+            reset();
+            close();
+          })}
       </ScrollView>
     </SafeAreaView>
   );

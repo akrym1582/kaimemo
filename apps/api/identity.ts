@@ -10,6 +10,7 @@ import {
   SignJWT,
 } from "jose";
 import { z } from "zod";
+import { approvedPilot } from "../../packages/contracts/approval";
 import { oauthPair } from "../../packages/contracts/preview";
 import type { FamilyStore } from "./store";
 
@@ -32,6 +33,14 @@ export type Principal = { sub: string; sid: string; device: string };
 export type Api = { Bindings: Bindings; Variables: { principal: Principal } };
 type RequestContext = Context<Api>;
 export const origin = "https://127.0.0.1:8787";
+function serviceOrigin(env: Bindings) {
+  if (env.PILOT_ONLY === "1" && !env.LOCAL_TEST_JWK) {
+    const approved = approvedPilot();
+    requireAuth(approved);
+    return approved.origin;
+  }
+  return origin;
+}
 export const now = () => Math.floor(Date.now() / 1000);
 export const secret = () => base64url.encode(crypto.getRandomValues(new Uint8Array(32)));
 export async function digest(value: string) {
@@ -68,6 +77,7 @@ export async function proof(c: RequestContext, access?: string) {
   const { payload } = await jwtVerify(token, key, { algorithms: ["ES256"] });
   const p = proofClaims.parse(payload);
   const url = new URL(c.req.url);
+  const origin = serviceOrigin(c.env);
   requireAuth(
     url.origin === origin &&
       p.htm === c.req.method &&
@@ -91,7 +101,7 @@ function signingKey(env: Bindings) {
 export async function issue(env: Bindings, sub: string, sid: string, jkt: string, refresh: string) {
   const access = await new SignJWT({ sid, cnf: { jkt } })
     .setProtectedHeader({ alg: "HS256", typ: "at+jwt" })
-    .setIssuer(origin)
+    .setIssuer(serviceOrigin(env))
     .setAudience("kaimemo")
     .setSubject(sub)
     .setIssuedAt()
@@ -109,7 +119,7 @@ export async function authorize(c: RequestContext) {
   requireAuth(token);
   const { payload } = await jwtVerify(token, signingKey(c.env), {
     algorithms: ["HS256"],
-    issuer: origin,
+    issuer: serviceOrigin(c.env),
     audience: "kaimemo",
     typ: "at+jwt",
     requiredClaims: ["exp", "iat", "sid", "sub"],

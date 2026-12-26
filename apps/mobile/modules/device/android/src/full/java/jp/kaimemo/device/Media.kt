@@ -1,0 +1,98 @@
+package jp.kaimemo.device
+
+import expo.modules.kotlin.modules.ModuleDefinitionBuilder
+import android.content.Intent
+import android.app.Activity
+import android.graphics.Bitmap
+import expo.modules.kotlin.Promise
+import expo.modules.kotlin.sharedobjects.SharedRef
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import expo.modules.kotlin.functions.Coroutine
+
+fun ModuleDefinitionBuilder.media(device: DeviceModule) {
+    val sequence=java.util.concurrent.atomic.AtomicInteger(1)
+    var picker: Promise? = null
+    Events("onShare")
+    OnNewIntent { intent ->
+      if(intent.action==Intent.ACTION_SEND){
+        device.appContext.currentActivity?.intent=intent
+        sequence.incrementAndGet()
+        device.sendEvent("onShare")
+      }
+    }
+    Function("shareVersion") {
+      if(device.appContext.currentActivity?.intent?.action==Intent.ACTION_SEND) sequence.get() else 0
+    }
+    Function("clearShare") { expected:Int ->
+      val activity=device.appContext.currentActivity
+      if(activity?.intent?.action==Intent.ACTION_SEND && expected==sequence.get()){
+        activity.intent=Intent()
+        device.sendEvent("onShare")
+      }
+      true
+    }
+    AsyncFunction("flyerSource") Coroutine { selected:String?, expected:Int ->
+      val activity=requireNotNull(device.appContext.currentActivity)
+      val share = if(selected==null) withContext(Dispatchers.Main){
+        val incoming=activity.intent
+        require(incoming.action==Intent.ACTION_SEND && expected==sequence.get())
+        activity.intent=Intent()
+        device.sendEvent("onShare")
+        require(incoming.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        require(incoming.type!=null && (incoming.clipData?.itemCount ?: 1)==1)
+        val stream=requireNotNull(incoming.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM))
+        incoming.clipData?.let { require(it.getItemAt(0).uri==stream) }
+        incoming
+      } else null
+      val uri=if(share!=null) requireNotNull(share.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)) else android.net.Uri.parse(requireNotNull(selected))
+      withContext(Dispatchers.IO) { readFlyer(activity,uri,share?.type) }
+    }
+    AsyncFunction("flyerPage") Coroutine { data:String, pdf:Boolean, page:Int ->
+      withContext(Dispatchers.IO) { renderFlyer(data,pdf,page) }
+    }
+    AsyncFunction("pickReceipt") { flyer: Boolean, promise: Promise ->
+      val activity = requireNotNull(device.appContext.currentActivity)
+      activity.runOnUiThread {
+        if (picker != null) {
+          promise.reject("BUSY","Picker busy",null)
+        } else {
+          picker = promise
+          try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+              type = if(flyer) "*/*" else "image/*"
+              addCategory(Intent.CATEGORY_OPENABLE)
+              putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+              putExtra(Intent.EXTRA_MIME_TYPES,if(flyer) arrayOf("image/png","image/jpeg","application/pdf") else arrayOf("image/png","image/jpeg"))
+            }
+            activity.startActivityForResult(intent, 38472)
+          } catch (e: Exception) {
+            picker = null
+            promise.reject("PICK","Picker unavailable",null)
+          }
+        }
+      }
+    }
+    OnActivityResult { _, (code, result, data) ->
+      if (code == 38472) {
+        val promise = picker
+        picker = null
+        promise?.resolve(if (result == Activity.RESULT_OK) data?.data?.toString() else null)
+      }
+    }
+    AsyncFunction("sampleAsset") Coroutine { flyer: Boolean ->
+      val context = requireNotNull(device.appContext.reactContext)
+      require(context.packageName == "jp.kaimemo.demo")
+      withContext(Dispatchers.IO) {
+        val name = if (flyer) "Flyer.png" else "Receipt.png"
+        val data = context.assets.open(name).use { it.readBytes() }
+        android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP)
+      }
+    }
+    AsyncFunction("scanGallery") Coroutine { source: String ->
+      withContext(Dispatchers.IO) { recognize(selectedImage(requireNotNull(device.appContext.reactContext),source)) }
+    }
+    AsyncFunction("scanPhoto") Coroutine { photo: SharedRef<Bitmap> ->
+      withContext(Dispatchers.IO) { recognize(photo.ref) }
+    }
+}

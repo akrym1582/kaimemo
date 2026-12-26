@@ -1,6 +1,10 @@
-appId: jp.kaimemo.e2e
+appId: ${APP_ID}
 ---
-- tapOn: 取込
+- runFlow:
+    when:
+      true: ${APP_ID == 'jp.kaimemo.e2e'}
+    commands:
+      - tapOn: 取込
 - tapOn: 手入力で登録
 - tapOn:
     id: shop

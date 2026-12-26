@@ -10,11 +10,11 @@
 - [ ] 署名担当が専用鍵を生成して暗号化バックアップを別保管。保護された GitHub Environment の承認者を限定し、信頼済み main の独立した署名ジョブだけで使う。鍵とパスワードはコミット、ログ、成果物に含めない。同じ鍵で versionCode を増やす。
 - [ ] Google 管理者が専用プロジェクトの同意画面、Android（上記 ID と証明書 SHA-1）、Web（audience）の OAuth クライアントを設定。秘密鍵をアプリに入れない。[Testing の例外](https://support.google.com/cloud/answer/15549945?hl=en)があるのでテストユーザー一覧をアクセス制御に使わない。Personal は作成者1人用。
 - [ ] Cloudflare 管理者が隔離アカウントの Workers Scripts と D1 の編集だけを初回担当に許可。専用 Worker、D1、家族別 DO SQLite、固定 HTTPS ホスト、ACCESS_KEY を用意。日常のビルドに管理権限は不要。R2・Queues・AI の権限、契約、鍵は不要。
-- [ ] 参加者の本人確認後に管理者が検証済み Google の issuer と sub を安全な経路で照合し、D1 の pilot の枠1、2に個別登録。登録経路は未構築。メールや自己申告の sub から自動登録しない。識別子、ハッシュ、トークンを PR やログに出さない。
+- [ ] 参加者の本人確認後に管理者が検証済み Google の issuer と sub を安全な経路で照合し、D1 の pilot の枠1、2に個別登録。[管理者による登録手順](manual-pilot.md)に従う。本人確認用の実トークン取得経路は未検証。メールや自己申告の sub から自動登録しない。識別子、ハッシュ、トークンを PR やログに出さない。
 
 ## 手入力用の独立試験
 
-`pnpm test:manual` はローカル限定の wrangler.manual.jsonc と manual.ts で空の D1 と DO を起動。合成発行者のみ。履歴見本、画像ジョブ、R2、Queues、AI、cron は使わない。通常の API 試験とは順番に実行する。Android の手入力専用ビルドと外部用 Worker は未作成。開通には取込画面・権限を除き、合成鍵とローカル CA を含まない別の接続設定と実機検証が必要。
+`pnpm test:manual` はローカル限定の wrangler.manual.jsonc と manual.ts で空の D1 と DO を起動。合成発行者のみ。履歴見本、画像ジョブ、R2、Queues、AI、cron は使わない。通常の API 試験とは順番に実行する。[手入力版](manual-pilot.md)は Android のローカル試験と外部向けの閉じたテンプレートを分離する。実ホストと実機は未検証。
 
 Google の署名と issuer を検証し、2通りの正規表記を https://accounts.google.com に統一する。subject_tag は UTF-8 の `google:` と sub を連結した SHA-256 の base64url。匿名情報ではない。単一の Web aud と Android azp、nonce、期限、DPoP 端末鍵を照合。実機で azp がこの形式になるか要検証。欠落や相違時は拒否。D1 の同一バッチの各 INSERT を参加許可で制限し、拒否時は users、devices、sessions を作らない。短期の再送防止記録は別。通常の複数家族テストだけ合成5枠を使用。
 
@@ -37,7 +37,7 @@ Google の署名と issuer を検証し、2通りの正規表記を https://acco
 | 認証 | Web クライアントを Android の serverClientId と Worker の GOOGLE_CLIENT_ID に指定。Android クライアントはパッケージと署名に対応。Google 公開鍵、iss、aud、nonce、有効期限、端末の鍵束縛を検証。API、DPoP htu、JWT の origin を単一の本人確認済み HTTPS ホストに固定する。ローカル CA、LOCAL_TEST_JWK、AI_*、合成履歴ルートを除去。 |
 | Cloudflare | kaimemo-preview 専用 Worker。DB → kaimemo-preview-db、FAMILY_DB → FamilyStore。画像段階のみ MASKED → kaimemo-preview-masked、TASKS → kaimemo-preview-jobs と失敗用 kaimemo-preview-dlq。公開 R2・任意 URL は無効。ACCESS_KEY と将来の AI 鍵は Worker Secret にのみ保存。 |
 
-`node scripts/check-preview.mjs approved.json mobile.json worker.json` は別管理の承認記録（package、origin、android、web、sha1、sha256）、公開設定（上記6変数と EXPO_PUBLIC_MODE=preview）、Worker の公開値（origin、GOOGLE_CLIENT_ID、GOOGLE_ANDROID_CLIENT_ID）を厳密に照合。承認記録の真正性確認と保護は運用側の責任。現在はループバック以外を拒否し、実ホストへの切替は未実装。
+`node scripts/check-preview.mjs approved.json mobile.json worker.json` は別管理の承認記録（package、origin、android、web、sha1、sha256）、公開設定（上記6変数と EXPO_PUBLIC_MODE=preview）、Worker の公開値（origin、GOOGLE_CLIENT_ID、GOOGLE_ANDROID_CLIENT_ID）を厳密に照合。承認記録の真正性確認と保護は運用側の責任。実ホストへの切替には非公開の承認記録が必要。公開コードの approvedPilot() は常に null。
 
 `bash scripts/test-preview-sign.sh` は Build Tools 36.0.0 と一時鍵で2個の空の APK を検査する。署名部品 scripts/preview-sign.sh は引数に承認済み未署名 APK と新規出力パス、環境にリポジトリ外の PREVIEW_KEYSTORE（別名 family-preview）、PREVIEW_STORE_PASSWORD、上記指紋、別管理の APPROVED_UNSIGNED_SHA256（小文字）を要求。実鍵は未発行。設定検査、署名前のビルド内容の審査、署名処理をつなぐ保護ジョブも未作成。
 

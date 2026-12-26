@@ -1,0 +1,17 @@
+appId: jp.kaimemo.manual
+---
+- launchApp
+- assertVisible: 架空アカウントでログイン
+- takeScreenshot: start
+- tapOn: 架空アカウントでログイン
+- extendedWaitUntil:
+    visible: 端末の署名を確認しました
+    timeout: 18000
+- assertNotVisible: 招待 QR を読み取る
+- assertVisible:
+    id: invitation-code
+- tapOn: 家族を作成
+- extendedWaitUntil:
+    visible: 暗号化して再読込済み
+    timeout: 15000
+- takeScreenshot: family

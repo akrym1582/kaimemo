@@ -1,9 +1,7 @@
 // Separate loopback-only entry. No history fixtures, receipt routes, AI, queue or cron.
 import { Hono } from "hono";
-import { HTTPException } from "hono/http-exception";
-import { errors } from "jose";
-import { ZodError } from "zod";
 import { type Api, origin } from "./identity";
+import { reject } from "./rejection";
 import routes from "./routes";
 
 export { FamilyStore } from "./store";
@@ -26,16 +24,5 @@ const manual = new Hono<Api>()
   .get("/health", (c) => c.json({ ok: true }))
   .route("/", routes)
   .notFound((c) => c.json({ error: "not found" }, 404))
-  .onError((e, c) =>
-    c.json(
-      { error: "request rejected" },
-      e instanceof HTTPException
-        ? e.status
-        : e instanceof errors.JOSEError
-          ? 401
-          : e instanceof ZodError || e instanceof SyntaxError
-            ? 400
-            : 503,
-    ),
-  );
+  .onError(reject);
 export default { fetch: manual.fetch };

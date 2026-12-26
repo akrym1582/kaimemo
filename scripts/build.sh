@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
-export EXPO_PUBLIC_MODE=${1:?e2e or demo} NODE_ENV=production
+export EXPO_PUBLIC_MODE=${1:?manual, e2e or demo} NODE_ENV=production
 case "$1" in
- e2e) bash scripts/tls.sh; abi=x86_64 ;;
+ preview)
+   # No signing secret allowed in the build job. Expo still requires independent approval.
+   [[ ! -v PREVIEW_KEYSTORE && ! -v PREVIEW_STORE_PASSWORD ]]
+   abi=arm64-v8a ;;
+ manual|e2e) bash scripts/tls.sh; abi=x86_64 ;;
  demo) abi=x86_64,arm64-v8a ;;
  smoke) export EXPO_PUBLIC_MODE=demo; abi=x86_64,arm64-v8a ;;
  *) exit 2 ;;
@@ -11,6 +15,11 @@ cd apps/mobile
 pnpm exec expo prebuild --clean --platform android --no-install
 cd android
 grep -Fq gradle-9.0.0-bin.zip gradle/wrapper/gradle-wrapper.properties
+if [[ $EXPO_PUBLIC_MODE == preview ]]; then
+ test ! -e app/src/main/res/raw/local_ca.crt
+ sed -i '/^        release {/,/^        }/s/signingConfig signingConfigs.debug/signingConfig null/' app/build.gradle
+ grep -Fq 'signingConfig null' app/build.gradle
+fi
 if [[ $EXPO_PUBLIC_MODE == demo ]]; then
  test ! -e app/src/main/res/raw/local_ca.crt
  mkdir -p app/src/main/assets
@@ -19,6 +28,30 @@ if [[ $EXPO_PUBLIC_MODE == demo ]]; then
  sed -i '/^        release {/,/^        }/s/signingConfig signingConfigs.debug/signingConfig null/' app/build.gradle
 fi
 ./gradlew :app:assembleRelease -PreactNativeArchitectures="$abi" --max-workers=2 --no-daemon
+if [[ $EXPO_PUBLIC_MODE == manual || $EXPO_PUBLIC_MODE == preview ]];then
+ dir=../../../evidence/$EXPO_PUBLIC_MODE
+ mkdir -p "$dir"
+ apk=app/build/outputs/apk/release/app-release.apk
+ if [[ $EXPO_PUBLIC_MODE == preview ]];then
+   apk=app/build/outputs/apk/release/app-release-unsigned.apk
+ fi
+ aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+ "$aapt" dump permissions "$apk" > "$dir/permissions.txt"
+ grep -Fxq "package: jp.kaimemo.$EXPO_PUBLIC_MODE" "$dir/permissions.txt"
+ grep -q "android.permission.INTERNET" "$dir/permissions.txt"
+ if grep -Eq 'CAMERA|MEDIA_|EXTERNAL_STORAGE|RECORD_AUDIO' "$dir/permissions.txt";then exit 1;fi
+ "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$dir/manifest.txt"
+ if grep -Eq 'android.intent.action.SEND|application/pdf|image/(png|jpeg)' "$dir/manifest.txt";then exit 1;fi
+ unzip -Z1 "$apk" > "$dir/files.txt"
+ if [[ $EXPO_PUBLIC_MODE == preview ]];then
+   if grep -Eq "local_ca|kaimemo_trust" "$dir/files.txt";then exit 1;fi
+   unzip -p "$apk" assets/index.android.bundle > "$dir/inspect.tmp"
+   if grep -aEq '127[.]0[.]0[.]1:878[78]' "$dir/inspect.tmp";then exit 1;fi
+   grep -aFq "$PREVIEW_ORIGIN" "$dir/inspect.tmp"
+   rm "$dir/inspect.tmp"
+ fi
+ if grep -Ei 'text_recognition|textrecognition|Receipt.png|Flyer.png' "$dir/files.txt";then exit 1;fi
+fi
 if [[ $EXPO_PUBLIC_MODE != demo ]]; then exit 0; fi
 mkdir -p ../../../preview
 tools="$ANDROID_HOME/build-tools/36.0.0"

@@ -1,0 +1,28 @@
+const { withMainApplication } = require("expo/config-plugins");
+module.exports = function fixedNetwork(config, { origin }) {
+  return withMainApplication(config, (cfg) => {
+    const anchor = "super.onCreate()";
+    const main = cfg.modResults;
+    if (main.language !== "kt" || main.contents.split(anchor).length !== 2)
+      throw Error("Unknown Android template");
+    const host = origin ? new URL(origin).hostname : "127.0.0.1";
+    const ports = origin ? "url.port == 443" : "(url.port == 8787 || url.port == 8788)";
+    const provider = "com.facebook.react.modules.network.OkHttpClientProvider";
+    main.contents = main.contents.replace(
+      anchor,
+      `${anchor}
+    ${provider}.setOkHttpClientFactory {
+      ${provider}.createClientBuilder()
+        .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+        .addInterceptor { chain ->
+          val url = chain.request().url
+          if (!(url.isHttps && url.host == "${host}" && ${ports} && url.username.isEmpty() && url.password.isEmpty())) {
+            throw java.io.IOException("Unexpected origin")
+          }
+          chain.proceed(chain.request())
+        }.build()
+    }`,
+    );
+    return cfg;
+  });
+};

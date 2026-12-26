@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { device } from "./device-client.mjs";
 import { monthly } from "../packages/domain/index.ts";
 const peer = await device();
-await peer.login("sample");
+await peer.login(process.env.MANUAL_TEST === "yes" ? "B" : "sample");
 const { families, device: current } = await peer.call("/v1/me");
 assert.equal(families.length, 1);
 const root = `/v1/families/${families[0].id}`;
@@ -26,6 +26,22 @@ if (process.argv[2] === "seed") {
   for (let i = 0; i < 2; i++) await member.call(`${root}/operations`, "POST", change);
 }
 const rows = await peer.call(`${root}/changes`);
+if (process.env.MANUAL_TEST === "yes" && process.argv[2] === "check") {
+  const member = await device();
+  await member.login("A");
+  const remote = await member.call(`${root}/changes`);
+  assert.deepEqual(remote, rows);
+  assert.ok(
+    remote.some(
+      (r) =>
+        r.value.kind === "item" &&
+        r.value.name === "Bread" &&
+        r.value.done &&
+        r.value.quantity === 2,
+    ),
+  );
+  console.log("A sees B's purchase and completed list");
+}
 const total = monthly(rows, date.slice(0, 7));
 if (process.argv[2] === "receipt") {
   const saved = rows.filter((r) => r.value.receipt);
