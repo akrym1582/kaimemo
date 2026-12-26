@@ -1,7 +1,7 @@
 appId: jp.kaimemo.e2e
 ---
 - launchApp
-- tapOn: 家族を選択・再接続して記録
+- tapOn: 家族を選ぶ・再接続
 - tapOn: 保存した端末で再接続
 - extendedWaitUntil:
     visible: 操作できません。接続と権限を確認し、再接続してください。

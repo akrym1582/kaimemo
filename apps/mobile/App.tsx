@@ -125,7 +125,7 @@ function Main() {
               onPress={demo ? manual : () => setFamilyOpen(true)}
             >
               <Text style={styles.white}>
-                {demo ? "手入力で登録" : "家族を選択・再接続して記録"}
+                {demo ? "手入力で登録" : "家族を選ぶ・再接続"}
               </Text>
             </Pressable>
             {!demo && (
@@ -134,7 +134,7 @@ function Main() {
                 style={[styles.button, { backgroundColor: tint }]}
                 onPress={manual}
               >
-                <Text style={{ color: blue, fontWeight: "bold" }}>練習用に手入力（共有なし）</Text>
+                <Text style={{ color: blue, fontWeight: "bold" }}>手入力練習・共有なし</Text>
               </Pressable>
             )}
             <View style={styles.row}>
