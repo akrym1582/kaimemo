@@ -97,3 +97,42 @@ export const scanSchema = z.strictObject({
   review: candidate.optional(),
 });
 export type Scan = z.infer<typeof scanSchema>;
+
+// Closed vocabulary for synthetic flyers. No unclassified text, image or URI.
+export const adLine = z
+  .string()
+  .max(42)
+  .regex(
+    /^(?:みどりマート|あおぞら商店|青空食品|北の牧場|ヨーグルト|牛乳|食パン|たまご|洗剤|ミルク|[1-9]\d{0,3}(?:g|kg|ml|L|個)|税込\d{1,6}円|[1-9]\d?点セット|(?:掲載|開始|終了)\d{4}\/\d\d\/\d\d(?:\d\d:\d\d)?|会員限定|土曜限定|ほかに\d{1,5}円以上|食パン購入必須|[1-9]\d?点まで|条件なし|要確認)$/u,
+  );
+export const flyerInput = z.strictObject({ flyer: z.array(adLine).min(1).max(36) });
+export const offerSchema = z.strictObject({
+  shop: z.string().max(30),
+  maker: z.string().max(30),
+  name: z.string().max(30),
+  size: z.int().nonnegative(),
+  unit: z.enum(["個", "ml", "g"]),
+  yen: z.int().nonnegative(),
+  count: z.int().positive(),
+  published: z.string(),
+  start: z.string(),
+  end: z.string(),
+  conditions: z.array(adLine),
+  unknown: z.boolean(),
+});
+export type Offer = z.infer<typeof offerSchema>;
+export const flyerPage = z.strictObject({
+  job: z.uuid(),
+  state: z.enum(["pending", "failed", "read", "ready", "ended"]),
+  text: z.array(adLine).max(36).optional(),
+  position: z.int().min(0).max(100).optional(),
+  offer: offerSchema.optional(),
+});
+export const flyerSchema = z.strictObject({
+  id: z.uuid(),
+  hash: z.string().length(64),
+  pdf: z.boolean(),
+  expires: z.int(),
+  pages: z.array(flyerPage).min(1).max(5),
+});
+export type Flyer = z.infer<typeof flyerSchema>;

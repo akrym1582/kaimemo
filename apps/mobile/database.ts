@@ -86,11 +86,12 @@ export async function saveRegistration(family: string, label: string) {
   }
 }
 
-import { snapshot, operation, scanSchema } from "@kaimemo/contracts";
+import { snapshot, operation, scanSchema, flyerSchema } from "@kaimemo/contracts";
 import { z } from "zod";
 import type { Book } from "./outbox";
 const schema = z.object({
   scan: scanSchema.optional(),
+  flyer: flyerSchema.optional(),
   awaiting: z.boolean().optional(),
   rows: snapshot,
   queue: z.array(operation),
@@ -110,12 +111,19 @@ export async function bookFile(family: string | null) {
   const db = await open(`${scope}.db`, key);
   try {
     await db.execAsync(
-      "CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL);CREATE TABLE IF NOT EXISTS originals(id TEXT PRIMARY KEY,body TEXT NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS flyer_source(part INTEGER PRIMARY KEY,chunk TEXT NOT NULL);CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL);CREATE TABLE IF NOT EXISTS originals(id TEXT PRIMARY KEY,body TEXT NOT NULL)",
     );
     const row = await db.getFirstAsync<{ body: string }>("SELECT body FROM ledger WHERE id=1");
     const book: Book = row
       ? schema.parse(JSON.parse(row.body))
       : { rows: [], queue: [], conflicts: [] };
+    let previousDocument = book.flyer?.id;
+    if (previousDocument)
+      book.source = (
+        await db.getAllAsync<{ chunk: string }>("SELECT chunk FROM flyer_source ORDER BY part")
+      )
+        .map((r) => r.chunk)
+        .join("");
     const stored = await db.getAllAsync<{ body: string }>(
       "SELECT body FROM originals ORDER BY rowid DESC",
     );
@@ -132,6 +140,18 @@ export async function bookFile(family: string | null) {
             "INSERT OR REPLACE INTO ledger VALUES(1,?)",
             JSON.stringify(schema.parse(book)),
           );
+          if (previousDocument !== book.flyer?.id) {
+            await db.runAsync("DELETE FROM flyer_source");
+            if (book.flyer) {
+              if (!book.source) throw new StorageUnavailable();
+              for (let i = 0; i < book.source.length; i += 300000)
+                await db.runAsync(
+                  "INSERT INTO flyer_source VALUES(?,?)",
+                  i,
+                  book.source.slice(i, i + 300000),
+                );
+            }
+          }
           for (const id of previous)
             if (!current.has(id)) await db.runAsync("DELETE FROM originals WHERE id=?", id);
           for (const original of originals)
@@ -142,6 +162,7 @@ export async function bookFile(family: string | null) {
                 JSON.stringify(scanSchema.parse(original)),
               );
         });
+        previousDocument = book.flyer?.id;
         previous.clear();
         for (const id of current) previous.add(id);
       },

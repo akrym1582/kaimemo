@@ -1,0 +1,19 @@
+appId: jp.kaimemo.e2e
+---
+- extendedWaitUntil:
+    visible: 家族を選ぶ・再接続
+    timeout: 20000
+- tapOn: 家族を選ぶ・再接続
+- tapOn: 保存した端末で再接続
+- tapOn: わが家を開く
+- tapOn: 家族の家計簿を開く
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 20000
+- tapOn: 特売
+- tapOn: 共有チラシを開く
+- extendedWaitUntil:
+    visible: "処理できません.*"
+    timeout: 15000
+- assertNotVisible: 共有チラシを開く
+- assertNotVisible: 1ページを解析

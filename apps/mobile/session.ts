@@ -23,6 +23,7 @@ type Session = z.infer<typeof session>;
 let active: Omit<Session, "refresh"> | undefined;
 let pending: Promise<void> | undefined;
 export class Denied extends Error {}
+export class Missing extends Error {}
 export class Conflict extends Error {}
 export class Reauthenticate extends Error {}
 export async function forget() {
@@ -60,6 +61,7 @@ async function request(path: string, method: string, body?: unknown, access?: st
     });
     if (response.status === 401) throw new Reauthenticate();
     if (response.status === 403) throw new Denied();
+    if (response.status === 404) throw new Missing();
     if (response.status === 409) throw new Conflict();
     if (!response.ok) throw Error("Unavailable");
     return await response.json();

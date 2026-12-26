@@ -44,6 +44,18 @@ module.exports = () => {
     android: {
       package: `jp.kaimemo.${mode}`,
       allowBackup: false,
+      intentFilters:
+        mode === "demo"
+          ? []
+          : [
+              {
+                action: "SEND",
+                category: ["DEFAULT"],
+                data: ["application/pdf", "image/png", "image/jpeg"].map((mimeType) => ({
+                  mimeType,
+                })),
+              },
+            ],
       blockedPermissions: [
         ...(mode === "demo" ? ["android.permission.CAMERA"] : []),
         "android.permission.RECORD_AUDIO",

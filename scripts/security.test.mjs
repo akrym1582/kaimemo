@@ -285,31 +285,7 @@ test("receipt Queue + R2 retry, owner binding, cancellation, expulsion and famil
   }
   assert.equal(result.state, "review");
   assert.equal(result.attempts, 2);
-  const { execFileSync } = await import("node:child_process");
-  const state = process.env.SECURITY_STATE;
-  assert.ok(state);
-  const localQuery = (command) =>
-    JSON.parse(
-      execFileSync(
-        "pnpm",
-        [
-          "--filter",
-          "@kaimemo/api",
-          "exec",
-          "wrangler",
-          "d1",
-          "execute",
-          "DB",
-          "--local",
-          "--persist-to",
-          state,
-          "--command",
-          command,
-          "--json",
-        ],
-        { encoding: "utf8", stdio: "pipe" },
-      ),
-    )[0].results;
+  const localQuery = await databaseQuery();
   const usage = localQuery(
     "SELECT reserved,calls,input_chars,output_chars,estimated_micros FROM usage",
   );
@@ -397,4 +373,120 @@ test("receipt Queue + R2 retry, owner binding, cancellation, expulsion and famil
   await b.call(path, "POST", { job: randomUUID(), text });
   await a.call(`${root}/remove`, "DELETE");
   await b.call(url, "GET", undefined, 403);
+});
+
+async function databaseQuery() {
+  const { execFileSync } = await import("node:child_process");
+  const state = process.env.SECURITY_STATE;
+  assert.ok(state);
+  const localQuery = (command) =>
+    JSON.parse(
+      execFileSync(
+        "pnpm",
+        [
+          "--filter",
+          "@kaimemo/api",
+          "exec",
+          "wrangler",
+          "d1",
+          "execute",
+          "DB",
+          "--local",
+          "--persist-to",
+          state,
+          "--command",
+          command,
+          "--json",
+        ],
+        { encoding: "utf8", stdio: "pipe" },
+      ),
+    )[0].results;
+  return localQuery;
+}
+
+test("flyer: three real queue jobs, second page replay, usage, expulsion, family isolation", async () => {
+  const a = await device(),
+    b = await device(),
+    c = await device();
+  await a.login("A");
+  await b.login("B");
+  await c.login("C");
+  const { id } = await a.call("/v1/families", "POST", { name: "特売" });
+  const family = `/v1/families/${id}`,
+    path = `${family}/receipts`;
+  await b.call("/v1/accept", "POST", await a.call(`${family}/invite`, "POST"));
+  const pages = ["ヨーグルト", "食パン", "たまご"].map((name, i) => ({
+    job: randomUUID(),
+    text: {
+      flyer: [
+        "みどりマート",
+        "青空食品",
+        name,
+        ["350g", "1個", "10個"][i],
+        ["税込148円", "税込350円", "税込198円"][i],
+        i === 1 ? "2点セット" : "1点セット",
+        "掲載2026/12/0108:00",
+        "開始2026/12/0109:00",
+        "終了2027/01/3123:59",
+        "条件なし",
+      ],
+    },
+  }));
+  await c.call(path, "POST", pages[0], 403);
+  for (const line of ["会員番号01234", "content://test", "0123456789012345"])
+    await b.call(path, "POST", { job: randomUUID(), text: { flyer: [line] } }, 400);
+  const post = (i) => b.call(path, "POST", pages[i]);
+  const url = (i) => `${path}/${pages[i].job}`;
+  await post(0);
+  await post(2);
+  const claims = await Promise.all([post(1), post(1)]);
+  assert.equal(claims.filter((x) => x.created).length, 1);
+  await a.call(url(1), "GET", undefined, 404);
+  await c.call(url(1), "GET", undefined, 403);
+  await b.call(path, "POST", { ...pages[2], job: pages[1].job }, 409);
+  for (const i of [0, 2, 1]) {
+    let result;
+    for (let n = 0; n < 45; n++) {
+      result = await b.call(url(i));
+      if (result.state === "review") break;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    assert.equal(result.attempts, 2);
+    assert.equal(result.candidate.name, pages[i].text.flyer[2]);
+    assert.equal(result.candidate.unknown, false);
+    assert.equal((await post(i)).created, false);
+  }
+  const query = await databaseQuery();
+  assert.deepEqual(
+    query(`SELECT reserved,calls,estimated_micros FROM usage WHERE family='${id}'`),
+    [{ reserved: 3, calls: 6, estimated_micros: 0 }],
+  );
+  assert.equal(
+    query(
+      `SELECT COUNT(*) AS n FROM receipt_jobs WHERE family='${id}' AND state='review' AND prompt IS NULL`,
+    )[0].n,
+    3,
+  );
+  assert.deepEqual(await a.call(`${family}/changes`), []);
+  const item = {
+    op: randomUUID(),
+    id: randomUUID(),
+    base: 0,
+    value: { kind: "item", name: "食パン", quantity: 2, done: false },
+  };
+  for (let i = 0; i < 2; i++) await b.call(`${family}/operations`, "POST", item);
+  await a.call(
+    `${family}/operations`,
+    "POST",
+    { ...item, op: randomUUID(), id: randomUUID() },
+    409,
+  );
+  assert.equal((await a.call(`${family}/changes`)).length, 1);
+  await b.call(`${url(1)}/cancel`, "POST");
+  await b.call(path, "POST", pages[1], 409);
+  assert.equal((await b.call(url(1))).candidate, null);
+  await a.call(`${family}/members/${b.tokens.sub}`, "DELETE");
+  await b.call(url(0), "GET", undefined, 403);
+  await a.call(`${family}/remove`, "DELETE");
+  assert.equal(query(`SELECT COUNT(*) AS n FROM receipt_jobs WHERE family='${id}'`)[0].n, 0);
 });

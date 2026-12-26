@@ -1,0 +1,10 @@
+appId: jp.kaimemo.e2e
+---
+- extendedWaitUntil:
+    visible: "新しい共有チラシが届きました.*"
+    timeout: 15000
+- assertNotVisible: 共有チラシを開く
+- takeScreenshot: foreground-share
+- tapOn: 共有を取り消す
+- assertNotVisible: 共有を取り消す
+- takeScreenshot: share-cancelled

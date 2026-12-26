@@ -17,7 +17,7 @@ import type { EditScan } from "./scans";
 
 type Pixels = { image: string; raw: string };
 const device = requireNativeModule<{
-  pickReceipt(): Promise<string | null>;
+  pickReceipt(flyer: boolean): Promise<string | null>;
   scanGallery(uri: string): Promise<Pixels>;
   scanPhoto(photo: unknown): Promise<Pixels>;
 }>("KaimemoDevice");
@@ -117,7 +117,8 @@ export function Receipt({
       await persist({
         type: "new",
         scan: {
-          ...pixels,
+          raw: pixels.raw,
+          image: pixels.image,
           id: imageId(hash),
           job: Crypto.randomUUID(),
           expires: Date.now() + 24 * 3600000,
@@ -352,7 +353,7 @@ export function Receipt({
               {button("レシートを撮る", showCamera, true)}
               {button("画像を選択", () =>
                 guard("端末で読み取り中…", async () => {
-                  const uri = await device.pickReceipt();
+                  const uri = await device.pickReceipt(false);
                   if (uri) await accept(await device.scanGallery(uri));
                 }),
               )}
@@ -369,7 +370,7 @@ export function Receipt({
             existing
               ? "レシート購入を編集 ・ 税区分と合計を照合してください"
               : edit
-                ? `未確定 ・ 信頼度　${edit.confidence}　原画像と照合してください`
+                ? `未確定 ・ 信頼度　${edit.confidence}　原画像と照合`
                 : "未確定 ・ 画像と原文はこの端末のみ",
           )}
           {scan &&

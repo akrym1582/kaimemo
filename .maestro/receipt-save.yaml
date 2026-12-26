@@ -54,4 +54,36 @@ appId: jp.kaimemo.e2e
     element: 端末の原本と候補を削除
 - assertVisible: "初回候補.*"
 - takeScreenshot: initial
+- tapOn: 端末の原本と候補を削除
+- tapOn: 実行
+- extendedWaitUntil:
+    notVisible: 端末の原本と候補を削除
+    timeout: 15000
+- scrollUntilVisible:
+    direction: UP
+    element: ".*TestShop.*"
+- assertNotVisible: 原本・初回候補を見る
+- takeScreenshot: original-deleted
+- scrollUntilVisible:
+    element:
+      id: receipt-edit
+- tapOn:
+    id: receipt-edit
+- assertVisible: "レシート購入を編集.*"
+- tapOn:
+    id: shop-ai
+- eraseText: 24
+- inputText: EditedShop
+- hideKeyboard
+- takeScreenshot: reedit
+- scrollUntilVisible:
+    element: 照合して登録
+- tapOn: 照合して登録
+- tapOn: 確定する
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 20000
+- scrollUntilVisible:
+    element: ".*EditedShop.*"
+- takeScreenshot: reedited
 - stopApp

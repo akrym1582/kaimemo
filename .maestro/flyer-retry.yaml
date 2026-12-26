@@ -1,0 +1,82 @@
+appId: jp.kaimemo.e2e
+---
+- launchApp
+- tapOn: 家族を選ぶ・再接続
+- tapOn: 保存した端末で再接続
+- tapOn: わが家を開く
+- tapOn: 家族の家計簿を開く
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 20000
+- tapOn: 特売
+- assertVisible: "チラシ 3ページ ・ 解析済み 2件"
+- scrollUntilVisible:
+    element: 2ページを再試行
+- takeScreenshot: page-retry
+- tapOn: 2ページを再試行
+- extendedWaitUntil:
+    visible: "チラシ 3ページ ・ 解析済み 3件"
+    timeout: 40000
+- takeScreenshot: offers
+- scrollUntilVisible:
+    element:
+      id: offer0
+- tapOn:
+    id: offer0
+- takeScreenshot: offer-detail
+- runFlow:
+    when:
+      true: ${COMPARISON != "今回 100gあたり42.3円"}
+    commands:
+      - assertVisible: "${COMPARISON}"
+- scrollUntilVisible:
+    element: ".*中央値39.5円.*"
+- runFlow:
+    when:
+      true: ${COMPARISON == "今回 100gあたり42.3円"}
+    commands:
+      - scrollUntilVisible:
+          element: "${COMPARISON}"
+- takeScreenshot: unit-price
+- scrollUntilVisible:
+    element: "元ページを見る.*"
+- tapOn: "元ページを見る.*"
+- extendedWaitUntil:
+    visible: 元ページを閉じる
+    timeout: 30000
+- scrollUntilVisible:
+    element: 買い物リストに追加
+- takeScreenshot: offer-source
+- tapOn: 買い物リストに追加
+- extendedWaitUntil:
+    visible: 買い物リストに追加済み
+    timeout: 15000
+- tapOn: 買い物
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 20000
+- scrollUntilVisible:
+    element: "ヨーグルト ×1"
+- takeScreenshot: offer-list
+- tapOn: 特売
+- scrollUntilVisible:
+    element:
+      id: offer1
+- tapOn:
+    id: offer1
+- assertVisible: ".*2点で350円"
+- assertVisible: "${SAVINGS}"
+- takeScreenshot: set-offer
+- tapOn: 1点
+- assertVisible: 単品価格は別途確認してください
+- assertNotVisible: ".*88円お得"
+- takeScreenshot: one-item
+- tapOn: 特売一覧へ
+- scrollUntilVisible:
+    element: チラシを削除
+- tapOn: チラシを削除
+- tapOn: 削除
+- extendedWaitUntil:
+    visible: "画像・PDF を選ぶ"
+    timeout: 15000
+- stopApp

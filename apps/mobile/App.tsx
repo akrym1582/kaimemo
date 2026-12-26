@@ -1,3 +1,4 @@
+import { useShare } from "./share";
 import { Ledger } from "./Ledger";
 import { mode } from "./mode";
 import { FamilyPanel } from "./Family";
@@ -40,6 +41,7 @@ async function history(): Promise<History> {
   }
 }
 function Main() {
+  const { version, cancel } = useShare();
   const dark = useColorScheme() === "dark";
   const color = dark ? "#EDF4FF" : "#132848";
   const blue = dark ? "#A2CAFF" : "#1957BF";
@@ -91,6 +93,22 @@ function Main() {
             {demo ? "デモ・同期なし" : "ローカル試験・同期なし"}
           </Text>
         </View>
+        {version > 0 && (
+          <View style={[styles.panel, card]}>
+            <Text style={{ color }}>
+              {version > 1 ? "新しい共有チラシが届きました。" : "共有チラシが届きました。"}
+              家族を選び、家計簿の「特売」で開いてください。まだ送信していません。
+            </Text>
+            <Pressable
+              style={[styles.button, { backgroundColor: tint }]}
+              onPress={() => {
+                cancel();
+              }}
+            >
+              <Text style={{ color: blue }}>共有を取り消す</Text>
+            </Pressable>
+          </View>
+        )}
         {tab === 1 && !demo && (
           <Pressable
             accessibilityRole="button"
@@ -140,7 +158,7 @@ function Main() {
                 return (
                   <Pressable
                     key={label}
-                    disabled={i !== 0 || demo}
+                    disabled={demo}
                     accessibilityRole="button"
                     onPress={() => setFamilyOpen(true)}
                     style={[styles.action, i === 0 ? { backgroundColor: tint } : card]}
@@ -149,7 +167,7 @@ function Main() {
                     <Text style={{ color: blue, fontWeight: "bold", textAlign: "center" }}>
                       {label}
                     </Text>
-                    <Text style={{ color }}>{!demo && i === 0 ? "家族を選択" : "準備中"}</Text>
+                    <Text style={{ color }}>{!demo ? "家族を選択" : "準備中"}</Text>
                   </Pressable>
                 );
               })}
@@ -254,7 +272,7 @@ function Main() {
       <View style={[{ flexDirection: "row" }, card]}>
         {tabs.map((label, i) => {
           const Icon = icons[i];
-          const disabled = i === 3;
+          const disabled = demo && i === 3;
           const ink = tab === i ? blue : color;
           return (
             <Pressable
@@ -268,7 +286,9 @@ function Main() {
                 tab === i && { backgroundColor: tint },
                 disabled && { opacity: 0.55 },
               ]}
-              onPress={() => (i === 2 ? (demo ? manual() : setFamilyOpen(true)) : setTab(i))}
+              onPress={() =>
+                i === 2 || i === 3 ? (demo ? manual() : setFamilyOpen(true)) : setTab(i)
+              }
             >
               <Icon color={ink} size={22} />
               <Text
