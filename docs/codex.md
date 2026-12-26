@@ -8,8 +8,8 @@ Web またはデスクトップの Settings → Codex Cloud → Environments →
 
 ```text
 環境名は kaimemo-dev。対象は akrym1582/kaimemo のみ。
-Linux 上で Node.js 24 系、pnpm 11 系、Git を準備してください。
-プロジェクトの packageManager や Node.js の指定が追加済みならそちらを優先してください。
+Linux 上で Node.js 26 系、pnpm 11 系、Git を準備してください。
+Node.js はルートの .nvmrc に合わせ、pnpm は packageManager の指定があればそれを使用してください。
 リポジトリのルートでバージョンを確認してください。
 package.json と pnpm-lock.yaml が揃った場合だけ pnpm install --frozen-lockfile を実行してください。
 まだ docs だけの場合、アプリ生成や依存追加を行わずに準備を完了してください。
@@ -27,6 +27,7 @@ Node.js と pnpm の準備後、リポジトリ直下で実行する。
 ```bash
 set -eu
 node --version
+node -e 'if (process.versions.node.split(".")[0] !== "26") { console.error("Node.js 26.x required"); process.exit(1) }'
 pnpm --version
 if [ -f package.json ] && [ -f pnpm-lock.yaml ]; then
   pnpm install --frozen-lockfile
@@ -37,7 +38,7 @@ fi
 
 ## 最初の開発タスク例
 
-> docs/README.md から各仕様を確認する。pnpm workspace に apps/mobile（Expo + TypeScript + SWR）、apps/api（Hono + Workers）、packages/contracts、packages/domain を作る。Node と pnpm のバージョンを固定し lockfile をコミットする。初回は公開データのない /health と架空の商品単価比較に限定する。ルートに lint、typecheck、test を用意し、400g と350gの比較、容量不明、月境界をテストする。外部接続や本番デプロイをせず PR を作る。
+> docs/README.md から各仕様を確認する。初回から package.json の engines.node は 26.x、GitHub Actions の setup-node は node-version-file に .nvmrc を指定する。pnpm workspace に apps/mobile（Expo + TypeScript + SWR）、apps/api（Hono + Workers）、packages/contracts、packages/domain を作る。Node と pnpm のバージョンを固定し lockfile をコミットする。初回は公開データのない /health と架空の商品単価比較に限定する。ルートに lint、typecheck、test を用意し、400g と350gの比較、容量不明、月境界をテストする。外部接続や本番デプロイをせず PR を作る。
 
 ## コード追加後の検証
 
