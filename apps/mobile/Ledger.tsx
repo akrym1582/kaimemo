@@ -764,7 +764,7 @@ export function Ledger({ family, name, start, close }: Props) {
                           v.kind === "item" && (
                             <View key={id} style={card}>
                               <Text style={title}>
-                                {v.done ? "購入済み ・ " : ""}
+                                {v.done ? (demo ? "購入済み\n" : "購入済み ・ ") : ""}
                                 {v.name} ×{v.quantity}
                               </Text>
                               <View style={rowStyle}>
@@ -820,6 +820,7 @@ export function Ledger({ family, name, start, close }: Props) {
             return (
               <Pressable
                 accessibilityRole="tab"
+                testID={`ledger-tab-${index}`}
                 key={label}
                 accessibilityLabel={!demo && !family && label === "特売" ? "特売 準備中" : label}
                 disabled={(!demo && !family && label === "特売") || busy}

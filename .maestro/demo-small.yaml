@@ -25,7 +25,8 @@ appId: jp.kaimemo.demo
 - tapOn: 取込
 - scrollUntilVisible:
     element: "見本は登録済み.*"
-- tapOn: ホーム
+- tapOn:
+    id: ledger-tab-0
 - tapOn: 練習をリセット
 - tapOn: 実行
 - extendedWaitUntil:
