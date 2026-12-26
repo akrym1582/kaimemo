@@ -1,3 +1,5 @@
+import { mode } from "./mode";
+import { receiptId, practiceReceipt } from "./samples";
 import { calculate, redact, imageId, amount, productKey } from "@kaimemo/domain";
 import {
   candidate,
@@ -17,6 +19,8 @@ import type { EditScan } from "./scans";
 
 type Pixels = { image: string; raw: string };
 const device = requireNativeModule<{
+  sampleAsset(flyer: boolean): Promise<string>;
+  flyerPage(data: string, pdf: boolean, index: number): Promise<Pixels>;
   pickReceipt(flyer: boolean): Promise<string | null>;
   scanGallery(uri: string): Promise<Pixels>;
   scanPhoto(photo: unknown): Promise<Pixels>;
@@ -56,6 +60,7 @@ export function Receipt({
   top,
   cameraStart,
 }: Props) {
+  const demo = mode === "demo";
   const dark = useColorScheme() === "dark",
     ink = dark ? "#EDF4FF" : "#132848",
     paper = dark ? "#172C4B" : "white",
@@ -265,8 +270,8 @@ export function Receipt({
         amount(r.value) === v.total,
     );
     Alert.alert(
-      duplicate ? "同じ購入の可能性があります" : "家族の支出に登録",
-      `${v.shop}　${computed.total}円\n${existing ? "明細と税区分を更新します。" : "原画像・原文・初回候補は端末のみ、取込から24時間・最新3件まで。家族には共有されません。"}`,
+      duplicate ? "同じ購入の可能性があります" : demo ? "練習の支出に登録" : "家族の支出に登録",
+      `${v.shop}　${computed.total}円\n${existing ? "明細と税区分を更新します。" : demo ? "この端末だけに保存します。見本の原文と初回候補は取込から24時間で削除対象になります。" : "原画像・原文・初回候補は端末のみ、取込から24時間・最新3件まで。家族には共有されません。"}`,
       [
         { text: "戻る" },
         {
@@ -294,7 +299,49 @@ export function Receipt({
       ],
     );
   }
-  if (!family)
+  if (demo && !existing && !scan) {
+    const registered = rows.some((r) => r.id === receiptId);
+    return (
+      <>
+        {busy && notice(busy)}
+        {error && notice("見本を読み取れません。再試行するか手入力してください。")}
+        <View style={card}>
+          {note("見本レシート", true)}
+          {note("日本語の文字を端末で読み取り、模擬解析します。外部送信はありません。")}
+          {registered
+            ? notice("見本は登録済みです。再度試すには練習をリセットしてください。")
+            : button(
+                "見本レシートを解析",
+                () =>
+                  guard("端末で読み取り中…", async () => {
+                    const pixels = await device.flyerPage(
+                      await device.sampleAsset(false),
+                      false,
+                      0,
+                    );
+                    if (!pixels.raw.trim()) throw Error();
+                    const result = practiceReceipt(pixels.raw);
+                    if (mounted.current)
+                      await persist({
+                        type: "new",
+                        scan: {
+                          raw: pixels.raw,
+                          image: pixels.image,
+                          id: receiptId,
+                          job: Crypto.randomUUID(),
+                          expires: Date.now() + 86400000,
+                          ...result,
+                        },
+                      });
+                  }),
+                true,
+              )}
+        </View>
+        {button("手入力で登録", manual)}
+      </>
+    );
+  }
+  if (!family && !demo)
     return (
       <>
         {notice("練習用・同期なし。レシート解析には家族の選択と接続が必要です。")}
@@ -369,9 +416,11 @@ export function Receipt({
           {notice(
             existing
               ? "レシート購入を編集 ・ 税区分と合計を照合してください"
-              : edit
-                ? `未確定 ・ 信頼度　${edit.confidence}　原画像と照合`
-                : "未確定 ・ 画像と原文はこの端末のみ",
+              : demo
+                ? "模擬解析 ・ 未確定　練習日は取込日です"
+                : edit
+                  ? `未確定 ・ 信頼度　${edit.confidence}　原画像と照合`
+                  : "未確定 ・ 画像と原文はこの端末のみ",
           )}
           {scan &&
             !scan.raw.trim() &&
@@ -565,7 +614,7 @@ export function Receipt({
                   onPress: () =>
                     guard("削除中…", async () => {
                       await persist({ type: "discard", job: scan.job });
-                      void api(`${path}/${scan.job}/cancel`, "POST").catch(() => {});
+                      if (!demo) void api(`${path}/${scan.job}/cancel`, "POST").catch(() => {});
                     }),
                 },
               ]),

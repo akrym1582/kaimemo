@@ -18,7 +18,7 @@ env:
 jobs:
   android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@v6
         with:
@@ -65,7 +65,13 @@ jobs:
           echo 'hw.camera.back=emulated' >> "$config"
           sed -i '/^hw.lcd.\(height\|width\|density\) *=/d' "$config"
           printf 'hw.lcd.height=2336\nhw.lcd.width=1080\nhw.lcd.density=443\n' >> "$config"
-      - run: bash scripts/build.sh e2e
+      - name: Build both test architectures
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]];then
+            bash scripts/build.sh smoke
+          else
+            bash scripts/build.sh e2e
+          fi
       - name: Boot emulator and test
         run: |
           "$ANDROID_HOME/emulator/emulator" -avd sample -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -timezone Asia/Tokyo -memory 3072 -cores 2 > evidence/boot.log 2>&1 &
@@ -99,12 +105,15 @@ jobs:
             adb shell settings put global "$scale" 0
           done
           sleep 25
-          pnpm test:e2e
       - name: Smoke-test demo using disposable test build on PR
         if: github.event_name == 'pull_request'
         run: |
-          bash scripts/build.sh smoke
           bash scripts/e2e.sh demo
+          adb shell cmd connectivity airplane-mode disable
+          adb shell svc wifi enable
+          bash scripts/build.sh e2e
+      - name: Connected emulator with local Wrangler
+        run: pnpm test:e2e
       - name: Sign and smoke-test offline demo
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
@@ -119,10 +128,11 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: success() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
-          name: demo-arm64-x86_64-${{ env.REV }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: demo-arm64-${{ env.REV }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            preview/*.apk
-            preview/*.txt
+            preview/kaimemo-arm64-v8a.apk
+            preview/arm64-v8a.txt
+            preview/commit.txt
             preview/SHA256SUMS
             preview/demo.md
           retention-days: 7

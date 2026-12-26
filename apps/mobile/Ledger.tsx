@@ -1,3 +1,4 @@
+import { seedId, receiptId } from "./samples";
 import { useShare } from "./share";
 import { Offers } from "./Offers";
 import { Receipt } from "./Receipt";
@@ -12,6 +13,7 @@ import {
   BackHandler,
   Pressable,
   Image,
+  Keyboard,
   ScrollView,
   StatusBar,
   Text,
@@ -49,6 +51,7 @@ const numeric = (s: string) =>
   /^\d+$/.test(s.normalize("NFKC")) ? Number(s.normalize("NFKC")) : NaN;
 type Props = { family: string | null; name: string; start: boolean; close: () => void };
 export function Ledger({ family, name, start, close }: Props) {
+  const demo = mode === "demo";
   const incoming = useShare();
   const dark = useColorScheme() === "dark";
   const ink = dark ? "#EDF4FF" : "#132848",
@@ -123,9 +126,17 @@ export function Ledger({ family, name, start, close }: Props) {
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (!lock.current) {
+        // A late Android back event during IME teardown must not discard a draft.
+        if ((existing || draft) && TextInput.State.currentlyFocusedInput()) {
+          Keyboard.dismiss();
+          return true;
+        }
         if (existing && !blocked) editing(undefined);
         else if (draft && !blocked) set(undefined);
-        else void leave();
+        else if (demo) {
+          if (tab === "ホーム") return false;
+          go("ホーム");
+        } else void leave();
       }
       return true;
     });
@@ -318,6 +329,25 @@ export function Ledger({ family, name, start, close }: Props) {
       </View>
     );
   }
+  function itemForm() {
+    return (
+      <View style={card}>
+        {field("商品名", item, itemName, "new-item")}
+        {field("数量", qty, quantity, "count", true)}
+        {action(
+          "リストに追加",
+          () =>
+            save(randomUUID(), 0, {
+              kind: "item",
+              name: item,
+              quantity: numeric(qty),
+              done: false,
+            }),
+          "main",
+        )}
+      </View>
+    );
+  }
   const rowStyle = {
     flexDirection: "row",
     gap: 8,
@@ -335,16 +365,57 @@ export function Ledger({ family, name, start, close }: Props) {
         contentContainerStyle={{ gap: 14, padding: 16, paddingBottom: 48 }}
       >
         <View style={rowStyle}>
-          <Text style={title}>{draft ? "手入力" : name}</Text>
-          {action(
-            (draft || existing) && !blocked ? "入力をやめる" : family ? "家族を切替" : "見本に戻る",
-            () =>
-              existing && !blocked
-                ? editing(undefined)
-                : draft && !blocked
-                  ? set(undefined)
-                  : leave(),
-          )}
+          <Text style={title}>
+            {draft
+              ? "手入力"
+              : demo && tab !== "ホーム"
+                ? tab === "取込"
+                  ? "見本の取込"
+                  : tab === "履歴"
+                    ? "商品別価格"
+                    : name
+                : name}
+          </Text>
+          {demo && !draft && !existing
+            ? tab === "ホーム" &&
+              action(
+                "練習をリセット",
+                () =>
+                  ask("すべての練習記録を消し、見本に戻します", async () => {
+                    if (lock.current) return;
+                    saving(true);
+                    lock.current = true;
+                    try {
+                      await worker.submit(false, undefined, undefined, "resetDemo");
+                      select(tokyoMonth(new Date()));
+                      search("");
+                      itemName("");
+                      quantity("1");
+                      view(undefined);
+                      go("ホーム");
+                      scroll.current?.scrollTo({ y: 0 });
+                    } catch {
+                      Alert.alert("削除できません");
+                    } finally {
+                      lock.current = false;
+                      saving(false);
+                    }
+                  }),
+                "danger",
+              )
+            : action(
+                (draft || existing) && !blocked
+                  ? "入力をやめる"
+                  : family
+                    ? "家族を切替"
+                    : "見本に戻る",
+                () =>
+                  existing && !blocked
+                    ? editing(undefined)
+                    : draft && !blocked
+                      ? set(undefined)
+                      : leave(),
+              )}
         </View>
         {blocked ? (
           note(blocked)
@@ -353,7 +424,9 @@ export function Ledger({ family, name, start, close }: Props) {
             {note(
               family
                 ? `記録先　${name} ・ 家族共有（試験）`
-                : `${mode === "demo" ? "デモ" : "練習用"}・同期なし ・ 架空の内容のみ`,
+                : demo
+                  ? "デモ・同期なし（架空）"
+                  : "練習用・同期なし ・ 架空の内容のみ",
             )}
             {!book && note(error ? "暗号化を確認できません。保存を停止しました" : "読み込み中…")}
             {book && family && (
@@ -374,7 +447,7 @@ export function Ledger({ family, name, start, close }: Props) {
                 {action(error ? "再試行" : "同期する", () => mutate())}
               </View>
             )}
-            {error && note("更新できません。接続と端末の空き容量を確認してください。")}
+            {error && family && note("更新できません。接続と端末の空き容量を確認してください。")}
             {!!incoming.version && tab !== "特売" && (
               <View style={card}>
                 {note(
@@ -462,9 +535,9 @@ export function Ledger({ family, name, start, close }: Props) {
             ) : (
               book && (
                 <>
-                  {tab === "特売" && family && (
+                  {tab === "特売" && (family || demo) && (
                     <Offers
-                      family={family}
+                      family={family ?? ""}
                       rows={rows}
                       doc={book.flyer}
                       source={book.source}
@@ -481,6 +554,7 @@ export function Ledger({ family, name, start, close }: Props) {
                     !cameraStart &&
                     !book.scan &&
                     action("チラシを取り込む", () => go("特売"))}
+                  {demo && tab === "取込" && !book.scan && action("見本チラシ", () => go("特売"))}
                   {tab === "取込" && (
                     <Receipt
                       key={book.scan?.job ?? "empty"}
@@ -514,6 +588,14 @@ export function Ledger({ family, name, start, close }: Props) {
                           件 ・ 取消分は除外
                         </Text>
                       </View>
+                      {demo && (
+                        <View style={rowStyle}>
+                          {action(book.scan ? "未確定のレシート" : "見本レシート", () =>
+                            go("取込"),
+                          )}
+                          {action("見本チラシ", () => go("特売"))}
+                        </View>
+                      )}
                       {family && (
                         <View style={rowStyle}>
                           {action(book.scan ? "未確定のレシート" : "レシートを撮る", () => {
@@ -541,6 +623,14 @@ export function Ledger({ family, name, start, close }: Props) {
                               <Text style={title}>
                                 {v.shop}　{money(amount(v))}
                               </Text>
+                              {demo &&
+                                note(
+                                  id === seedId
+                                    ? "同梱サンプル"
+                                    : id === receiptId
+                                      ? "練習 ・ 見本レシート"
+                                      : "練習 ・ 手入力",
+                                )}
                               {note(
                                 v.date +
                                   " ・ " +
@@ -563,7 +653,11 @@ export function Ledger({ family, name, start, close }: Props) {
                                     )}
                                     {detail === id && (
                                       <>
-                                        {note("この端末のみ ・ 家族には共有されません")}
+                                        {note(
+                                          demo
+                                            ? "この端末だけに保存"
+                                            : "この端末のみ ・ 家族には共有されません",
+                                        )}
                                         {note(`保存期限 ${new Date(o.expires).toLocaleString()}`)}
                                         <Image
                                           accessibilityLabel="保存した原画像"
@@ -613,7 +707,7 @@ export function Ledger({ family, name, start, close }: Props) {
                                     )}
                                   </View>
                                 ))}
-                              {v.status !== "cancelled" && (
+                              {v.status !== "cancelled" && (!demo || id !== seedId) && (
                                 <View style={rowStyle}>
                                   {action(
                                     "編集",
@@ -647,6 +741,7 @@ export function Ledger({ family, name, start, close }: Props) {
                         .map((l) => (
                           <View key={l.lineId} style={card}>
                             <Text style={title}>{l.name}</Text>
+                            {demo && note(l.id === seedId ? "同梱サンプル" : "練習")}
                             {note(`${l.date} ・ ${l.shop}　${money(l.yen)}`)}
                             {note(
                               (l.unit === "個" ? "1" : "100") +
@@ -662,27 +757,14 @@ export function Ledger({ family, name, start, close }: Props) {
                   {tab === "買い物" && (
                     <>
                       <Text style={title}>買い物リスト</Text>
-                      <View style={card}>
-                        {field("商品名", item, itemName, "new-item")}
-                        {field("数量", qty, quantity, "count", true)}
-                        {action(
-                          "リストに追加",
-                          () =>
-                            save(randomUUID(), 0, {
-                              kind: "item",
-                              name: item,
-                              quantity: numeric(qty),
-                              done: false,
-                            }),
-                          "main",
-                        )}
-                      </View>
+                      {!demo && itemForm()}
+                      {!items.length && demo && note("リストは空です。特売からも追加できます。")}
                       {items.map(
                         ({ value: v, id, version }) =>
                           v.kind === "item" && (
                             <View key={id} style={card}>
                               <Text style={title}>
-                                {v.done ? "購入済み ・ " : ""}
+                                {v.done ? (demo ? "購入済み\n" : "購入済み ・ ") : ""}
                                 {v.name} ×{v.quantity}
                               </Text>
                               <View style={rowStyle}>
@@ -696,10 +778,32 @@ export function Ledger({ family, name, start, close }: Props) {
                                 {action(v.done ? "元に戻す" : "完了", () =>
                                   save(id, version, { ...v, done: !v.done }),
                                 )}
+                                {demo &&
+                                  action(
+                                    "リストから削除",
+                                    () =>
+                                      ask("この商品をリストから削除", async () => {
+                                        if (lock.current) return;
+                                        lock.current = true;
+                                        saving(true);
+                                        try {
+                                          await worker.submit(false, undefined, undefined, {
+                                            removeItem: id,
+                                          });
+                                        } catch {
+                                          Alert.alert("削除できません");
+                                        } finally {
+                                          lock.current = false;
+                                          saving(false);
+                                        }
+                                      }),
+                                    "danger",
+                                  )}
                               </View>
                             </View>
                           ),
                       )}
+                      {demo && itemForm()}
                     </>
                   )}
                 </>
@@ -716,15 +820,16 @@ export function Ledger({ family, name, start, close }: Props) {
             return (
               <Pressable
                 accessibilityRole="tab"
+                testID={`ledger-tab-${index}`}
                 key={label}
-                accessibilityLabel={!family && label === "特売" ? "特売 準備中" : label}
-                disabled={(!family && label === "特売") || busy}
+                accessibilityLabel={!demo && !family && label === "特売" ? "特売 準備中" : label}
+                disabled={(!demo && !family && label === "特売") || busy}
                 accessibilityState={{
-                  disabled: (!family && label === "特売") || busy,
+                  disabled: (!demo && !family && label === "特売") || busy,
                   selected: active,
                 }}
                 style={{
-                  opacity: !family && label === "特売" ? 0.5 : 1,
+                  opacity: !demo && !family && label === "特売" ? 0.5 : 1,
                   flex: 1,
                   minHeight: 58,
                   alignItems: "center",

@@ -1,0 +1,28 @@
+appId: jp.kaimemo.demo
+---
+- tapOn: 特売
+- assertNotVisible: チラシを撮る
+- tapOn: 見本チラシを解析
+- extendedWaitUntil:
+    visible:
+      id: offer0
+    timeout: 50000
+- takeScreenshot: offer
+- tapOn:
+    id: offer0
+- scrollUntilVisible:
+    element: ".*中央値39.5円.*"
+- scrollUntilVisible:
+    element: ".*100gあたり42.3円"
+- takeScreenshot: price
+- scrollUntilVisible:
+    element: 買い物リストに追加
+- tapOn: 買い物リストに追加
+- extendedWaitUntil:
+    visible: 買い物リストに追加済み
+    timeout: 15000
+- tapOn: 買い物
+- scrollUntilVisible:
+    element: "ヨーグルト ×1"
+- takeScreenshot: list
+- stopApp

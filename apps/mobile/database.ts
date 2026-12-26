@@ -1,3 +1,4 @@
+import { samples } from "./samples";
 import { mode } from "./mode";
 import * as Crypto from "expo-crypto";
 import * as vault from "expo-secure-store";
@@ -116,7 +117,9 @@ export async function bookFile(family: string | null) {
     const row = await db.getFirstAsync<{ body: string }>("SELECT body FROM ledger WHERE id=1");
     const book: Book = row
       ? schema.parse(JSON.parse(row.body))
-      : { rows: [], queue: [], conflicts: [] };
+      : { rows: mode === "demo" && !family ? samples() : [], queue: [], conflicts: [] };
+    if (!row && mode === "demo" && !family)
+      await db.runAsync("INSERT INTO ledger VALUES(1,?)", JSON.stringify(book));
     let previousDocument = book.flyer?.id;
     if (previousDocument)
       book.source = (

@@ -126,6 +126,15 @@ class DeviceModule : Module() {
         promise?.resolve(if (result == Activity.RESULT_OK) data?.data?.toString() else null)
       }
     }
+    AsyncFunction("sampleAsset") Coroutine { flyer: Boolean ->
+      val context = requireNotNull(appContext.reactContext)
+      require(context.packageName == "jp.kaimemo.demo")
+      withContext(Dispatchers.IO) {
+        val name = if (flyer) "Flyer.png" else "Receipt.png"
+        val data = context.assets.open(name).use { it.readBytes() }
+        android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP)
+      }
+    }
     AsyncFunction("scanGallery") Coroutine { source: String ->
       withContext(Dispatchers.IO) { recognize(selectedImage(requireNotNull(appContext.reactContext),source)) }
     }

@@ -1,0 +1,60 @@
+appId: jp.kaimemo.demo
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "1,706 円"
+    timeout: 20000
+- assertVisible: 買い物
+- takeScreenshot: dark
+- tapOn: 買い物
+- assertVisible: "ヨーグルト ×1"
+- assertVisible: 完了
+- tapOn: 完了
+- extendedWaitUntil:
+    visible: 元に戻す
+    timeout: 10000
+- takeScreenshot: restored
+- scrollUntilVisible:
+    element: リストから削除
+- tapOn: リストから削除
+- tapOn: 実行
+- extendedWaitUntil:
+    visible: "リストは空です.*"
+    timeout: 10000
+- takeScreenshot: deleted
+- tapOn: 取込
+- scrollUntilVisible:
+    element: "見本は登録済み.*"
+- tapOn:
+    id: ledger-tab-0
+- tapOn: 練習をリセット
+- tapOn: 実行
+- extendedWaitUntil:
+    visible: "306 円"
+    timeout: 15000
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "306 円"
+    timeout: 20000
+- takeScreenshot: reset
+- tapOn: 取込
+- runFlow:
+    when:
+      notVisible: 見本レシートを解析
+    commands:
+      - swipe:
+          start: 50%, 72%
+          end: 50%, 28%
+          duration: 500
+- assertVisible: 見本レシートを解析
+- tapOn: 特売
+- runFlow:
+    when:
+      notVisible: 見本チラシを解析
+    commands:
+      - swipe:
+          start: 50%, 72%
+          end: 50%, 28%
+          duration: 500
+- assertVisible: 見本チラシを解析
