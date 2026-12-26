@@ -38,8 +38,22 @@ appId: jp.kaimemo.demo
     timeout: 20000
 - takeScreenshot: reset
 - tapOn: 取込
-- scrollUntilVisible:
-    element: 見本レシートを解析
+- runFlow:
+    when:
+      notVisible: 見本レシートを解析
+    commands:
+      - swipe:
+          start: 50%, 72%
+          end: 50%, 28%
+          duration: 500
+- assertVisible: 見本レシートを解析
 - tapOn: 特売
-- scrollUntilVisible:
-    element: 見本チラシを解析
+- runFlow:
+    when:
+      notVisible: 見本チラシを解析
+    commands:
+      - swipe:
+          start: 50%, 72%
+          end: 50%, 28%
+          duration: 500
+- assertVisible: 見本チラシを解析
