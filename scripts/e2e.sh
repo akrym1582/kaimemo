@@ -28,7 +28,7 @@ adb shell cmd uimode night no
 adb shell wm size 1080x2336
 adb shell wm density 443
 if [[ $mode == e2e ]]; then
- setsid pnpm dev:api > "$RUNNER_TEMP/worker.log" 2>&1 &
+ setsid pnpm dev:api > "${RUNNER_TEMP:-$PWD}/worker.log" 2>&1 &
  worker=$!
  curl --retry 30 --retry-connrefused --retry-delay 1 --max-time 5 --cacert .tls/ca.crt -fsS https://127.0.0.1:8787/health | grep -q '"ok":true'
  adb reverse tcp:8787 tcp:8787
