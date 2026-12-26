@@ -202,6 +202,9 @@ test("real family ledger: offline replay, conflict, totals, list uniqueness and 
   await write(a, edit);
   await write(b, { ...cmd(900), base: 1, id: first.id }, 409);
   assert.equal((await write(a, first)).version, 1);
+  // The client missed its response, replayed and could not refetch. An edit
+  // based on that historical acknowledgement must not replace version 2.
+  await write(a, { ...cmd(10), base: 1, id: first.id }, 409);
   assert.equal(monthly(await read(b), "2026-01"), 1900);
   assert.deepEqual(
     prices(await read(a)).map((x) => x.price),

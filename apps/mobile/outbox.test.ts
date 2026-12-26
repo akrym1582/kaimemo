@@ -64,3 +64,24 @@ test("家族切替で新たな送信を停止し未送信を残す", async () =>
   );
   assert.deepEqual(book.queue, [item]);
 });
+test("再送受領後に取得不能でも既知の新版を戻さず、再起動後も再取得待ち", async () => {
+  const newer = {
+    id: item.id,
+    version: 2,
+    value: { kind: "item" as const, name: "Milk", quantity: 3, done: false },
+  };
+  const book: Book = { rows: [newer], queue: [item], conflicts: [] };
+  let disk = "";
+  await drain(
+    book,
+    async () => "accepted",
+    async () => {
+      disk = JSON.stringify(book);
+    },
+    () => false,
+  );
+  const restored: Book = JSON.parse(disk);
+  assert.equal(restored.awaiting, true);
+  assert.equal(restored.queue.length, 0);
+  assert.deepEqual(restored.rows, [newer]);
+});

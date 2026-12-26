@@ -50,6 +50,7 @@ export function synchronizer(
       );
       if (closed) return;
       book.rows = snapshot.parse(await api(`${root}/changes`));
+      book.awaiting = false;
       await file.save();
       publish();
     } finally {

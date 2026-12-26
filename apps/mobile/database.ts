@@ -90,6 +90,7 @@ import { snapshot, operation } from "@kaimemo/contracts";
 import { z } from "zod";
 import type { Book } from "./outbox";
 const schema = z.object({
+  awaiting: z.boolean().optional(),
   rows: snapshot,
   queue: z.array(operation),
   conflicts: z.array(operation),

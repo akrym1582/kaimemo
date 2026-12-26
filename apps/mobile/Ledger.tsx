@@ -334,7 +334,7 @@ export function Ledger({ family, name, start, close }: Props) {
           <>
             {note(
               family
-                ? `${name} ・ ローカル試験`
+                ? `記録先　${name} ・ 家族共有（試験）`
                 : `${mode === "demo" ? "デモ" : "練習用"}・同期なし ・ 架空の内容のみ`,
             )}
             {!book && note(error ? "暗号化を確認できません。保存を停止しました" : "読み込み中…")}
@@ -343,11 +343,15 @@ export function Ledger({ family, name, start, close }: Props) {
                 <Text accessibilityLiveRegion="polite" style={{ color: ink, fontWeight: "bold" }}>
                   {book.queue.length
                     ? `未送信 ${book.queue.length}件`
-                    : error
-                      ? "接続待ち"
-                      : isValidating
-                        ? "同期中…"
-                        : "同期済み"}
+                    : book.awaiting
+                      ? "共有版を再取得待ち"
+                      : book.conflicts.length
+                        ? "競合あり"
+                        : error
+                          ? "接続待ち"
+                          : isValidating
+                            ? "同期中…"
+                            : "同期済み"}
                 </Text>
                 {action(error ? "再試行" : "同期する", () => mutate())}
               </View>

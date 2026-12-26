@@ -91,6 +91,8 @@ if [[ $mode == e2e ]]; then
  run_flow open
  adb reverse --remove tcp:8787
  run_flow ledger
+ run_flow cold-offline
+ test -s cold-offline.png
  adb reverse tcp:8787 tcp:8787
  run_flow resume
  NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" check >> ledger.txt

@@ -74,14 +74,22 @@ jobs:
             sleep 3
           done
           test "$(adb shell getprop sys.boot_completed)" = 1
-          adb root
-          adb wait-for-device
+          wait_for_root() {
+            for attempt in {1..12}; do
+              timeout 15 adb wait-for-device || continue
+              adb root || { sleep 2; continue; }
+              timeout 15 adb wait-for-device || continue
+              if [[ $(adb shell id -u) == 0 ]]; then return 0; fi
+              sleep 2
+            done
+            return 1
+          }
+          wait_for_root
           adb shell setprop persist.sys.locale ja-JP
           adb reboot
           adb wait-for-device
           timeout 240 bash -c 'until [[ $(adb shell getprop sys.boot_completed) == 1 ]]; do sleep 3; done'
-          adb root
-          adb wait-for-device
+          wait_for_root
           test "$(adb shell id -u)" = 0
           adb shell getprop persist.sys.locale | tee evidence/locale.txt
           grep -q ja-JP evidence/locale.txt
