@@ -51,3 +51,30 @@ export type Purchase = z.infer<typeof purchase>;
 export type Entry = z.infer<typeof entry>;
 export type Operation = z.infer<typeof operation>;
 export type Row = z.infer<typeof recordSchema>;
+
+// Only complete, known receipt lines are eligible for the synthetic provider.
+const permitted =
+  /^(?:みどりマート|\d{4}[/.-]\d{1,2}[/.-]\d{1,2}(?: \d{2}:\d{2})?|(?:牛乳|ミルク|洗剤|たまご|食パン)(?:\d{1,4}(?:g|ml))?\d{1,2}個\d{1,5}円|(?:値引|合計)\d{1,6}円|(?:内税|外税)(?:8|10)%)$/u;
+export const masked = z.array(z.string().max(50).regex(permitted)).min(1).max(100);
+export const jobInput = z.strictObject({ job: z.uuid(), text: masked });
+const yen = z.int().min(0).max(9999999);
+export const receiptLine = z.strictObject({
+  name,
+  quantity,
+  size: z.int().positive().max(999999),
+  unit: z.enum(["個", "ml", "g"]),
+  gross: yen,
+  discount: yen,
+  rate: z.enum(["8", "10", "?"]),
+  tax: z.enum(["内税", "外税", "?"]),
+});
+export const candidate = z.strictObject({
+  shop: z.string().max(80),
+  date: z.string().max(10),
+  time: z.string().max(5),
+  total: yen.nullable(),
+  lines: z.array(receiptLine).max(50),
+  confidence: z.enum(["要確認", "低"]),
+});
+export type Candidate = z.infer<typeof candidate>;
+export type ReceiptLine = z.infer<typeof receiptLine>;

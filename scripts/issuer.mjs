@@ -8,7 +8,7 @@ const jwk = await exportJWK(publicKey);
 const access = randomBytes(32).toString("base64url");
 writeFileSync(
   ".tls/.env.e2e",
-  `GOOGLE_CLIENT_ID=local-test\nACCESS_KEY=${access}\nLOCAL_TEST_JWK='${JSON.stringify(jwk)}'\n`,
+  `AI_RETRY_TEST=${process.env.RECEIPT_RETRY ?? "off"}\nAI_PROVIDER=synthetic\nAI_JOB_LIMIT=100\nGOOGLE_CLIENT_ID=local-test\nACCESS_KEY=${access}\nLOCAL_TEST_JWK='${JSON.stringify(jwk)}'\n`,
   { mode: 0o600 },
 );
 // This separate TLS service is the only fake network dependency.

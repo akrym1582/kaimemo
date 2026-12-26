@@ -242,3 +242,68 @@ test("real family ledger: offline replay, conflict, totals, list uniqueness and 
   await a.call(`${root}/remove`, "DELETE");
   await read(a, 403);
 });
+
+test("receipt Queue + R2 retry, owner binding, cancellation, expulsion and family deletion", async () => {
+  const [a, b, c] = await Promise.all([device(), device(), device()]);
+  for (const [client, sub] of [
+    [a, "A"],
+    [b, "B"],
+    [c, "C"],
+  ])
+    await client.login(sub);
+  const { id } = await a.call("/v1/families", "POST", { name: "Receipt" });
+  const root = `/v1/families/${id}`,
+    path = `${root}/receipts`;
+  const join = async () => b.call("/v1/accept", "POST", await a.call(`${root}/invite`, "POST"));
+  await join();
+  const job = randomUUID(),
+    text = [
+      "みどりマート",
+      "2026/12/26 09:32",
+      "牛乳500ml2個400円",
+      "値引20円",
+      "内税8%",
+      "洗剤1個200円",
+      "外税10%",
+      "合計600円",
+    ];
+  const url = `${path}/${job}`;
+  await c.call(path, "POST", { job, text }, 403);
+  await b.call(path, "POST", { job, text: ["担当者 テスト"] }, 400);
+  await b.call(path, "POST", { job, text, image: "raw" }, 400);
+  const send = () => b.call(path, "POST", { job, text });
+  const results = await Promise.all([send(), send()]);
+  assert.equal(results.filter((x) => x.created).length, 1);
+  await a.call(url, "GET", undefined, 404);
+  await a.call(`${url}/cancel`, "POST", undefined, 404);
+  await b.call(path, "POST", { job, text: ["合計100円"] }, 409);
+  let result;
+  for (let i = 0; i < 40; i++) {
+    result = await b.call(url);
+    if (result.state === "review") break;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  assert.equal(result.state, "review");
+  assert.equal(result.attempts, 2);
+  assert.equal(result.candidate.lines.length, 2);
+  assert.equal(result.candidate.total, 600);
+  assert.deepEqual(await a.call(`${root}/changes`), []);
+  assert.equal((await send()).created, false);
+  await b.call(`${url}/cancel`, "POST");
+  assert.equal((await b.call(url)).candidate, null);
+  await b.call(path, "POST", { job, text }, 409);
+  const second = randomUUID();
+  await b.call(path, "POST", { job: second, text });
+  await a.call(`${root}/members/${b.tokens.sub}`, "DELETE");
+  await b.call(`${path}/${second}`, "GET", undefined, 403);
+  await join();
+  await b.call(`${path}/${second}`, "GET", undefined, 404);
+  const third = randomUUID();
+  await b.call(path, "POST", { job: third, text });
+  await b.call(`${path}/${third}/cancel`, "POST");
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  assert.equal((await b.call(`${path}/${third}`)).state, "cancelled");
+  await b.call(path, "POST", { job: randomUUID(), text });
+  await a.call(`${root}/remove`, "DELETE");
+  await b.call(url, "GET", undefined, 403);
+});

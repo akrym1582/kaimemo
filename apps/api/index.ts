@@ -1,3 +1,4 @@
+import { consume, sweep } from "./jobs";
 import routes from "./routes";
 import { HTTPException } from "hono/http-exception";
 import { errors } from "jose";
@@ -11,7 +12,7 @@ const purchases = [
   { name: "プレーンヨーグルト", yen: 158, grams: 400 },
   { name: "プレーンヨーグルト", yen: 148, grams: 350 },
 ];
-export default new Hono()
+export const app = new Hono()
   .use("*", async (c, next) => {
     const url = new URL(c.req.url);
     if (url.origin !== "https://127.0.0.1:8787") return c.notFound();
@@ -37,3 +38,5 @@ export default new Hono()
             : 503;
     return c.json({ error: "request rejected" }, status);
   });
+
+export default { fetch: app.fetch, queue: consume, scheduled: sweep };

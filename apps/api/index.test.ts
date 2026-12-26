@@ -1,6 +1,6 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import app from "./index.ts";
+import { app } from "./index.ts";
 import { historySchema } from "@kaimemo/contracts";
 const origin = "https://127.0.0.1:8787";
 test("local API contract", async () => {

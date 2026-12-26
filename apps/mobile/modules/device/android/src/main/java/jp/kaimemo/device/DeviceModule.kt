@@ -1,5 +1,12 @@
 package jp.kaimemo.device
 
+import android.content.Intent
+import android.app.Activity
+import android.graphics.Bitmap
+import expo.modules.kotlin.Promise
+import expo.modules.kotlin.sharedobjects.SharedRef
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
@@ -21,6 +28,7 @@ import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 
 class DeviceModule : Module() {
+  private var picker: Promise? = null
   private val alias = "kaimemo.dpop.v1"
   private fun store() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
   private fun encode(bytes: ByteArray) =
@@ -50,6 +58,41 @@ class DeviceModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("KaimemoDevice")
+    AsyncFunction("pickReceipt") { promise: Promise ->
+      val activity = requireNotNull(appContext.currentActivity)
+      activity.runOnUiThread {
+        if (picker != null) {
+          promise.reject("BUSY","Picker busy",null)
+        } else {
+          picker = promise
+          try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+              type = "image/*"
+              addCategory(Intent.CATEGORY_OPENABLE)
+              putExtra(Intent.EXTRA_LOCAL_ONLY,true)
+              putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("image/png","image/jpeg"))
+            }
+            activity.startActivityForResult(intent, 38472)
+          } catch (e: Exception) {
+            picker = null
+            promise.reject("PICK","Picker unavailable",null)
+          }
+        }
+      }
+    }
+    OnActivityResult { _, (code, result, data) ->
+      if (code == 38472) {
+        val promise = picker
+        picker = null
+        promise?.resolve(if (result == Activity.RESULT_OK) data?.data?.toString() else null)
+      }
+    }
+    AsyncFunction("scanGallery") Coroutine { source: String ->
+      withContext(Dispatchers.IO) { recognize(selectedImage(requireNotNull(appContext.reactContext),source)) }
+    }
+    AsyncFunction("scanPhoto") Coroutine { photo: SharedRef<Bitmap> ->
+      withContext(Dispatchers.IO) { recognize(photo.ref) }
+    }
     AsyncFunction("eraseRegistration") { scope: String ->
       require(scope.matches(Regex("[a-f0-9]{64}")))
       val dir = java.io.File(requireNotNull(appContext.reactContext).filesDir, "SQLite")

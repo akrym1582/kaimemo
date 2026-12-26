@@ -14,6 +14,11 @@ import type { FamilyStore } from "./store";
 
 export type Bindings = {
   DB: D1Database;
+  MASKED: R2Bucket;
+  TASKS: Queue<{ family: string; job: string }>;
+  AI_PROVIDER?: string;
+  AI_RETRY_TEST?: string;
+  AI_JOB_LIMIT?: string;
   FAMILY_DB: DurableObjectNamespace<FamilyStore>;
   ACCESS_KEY: string;
   GOOGLE_CLIENT_ID: string;

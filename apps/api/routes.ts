@@ -1,3 +1,4 @@
+import { receiptRoutes } from "./jobs";
 import { operation } from "@kaimemo/contracts";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -108,7 +109,9 @@ routes.use("/v1/families/:id/*", async (c, next) => {
       c.req.method !== "GET" &&
       !(
         c.req.method === "POST" &&
-        (c.req.path.endsWith("/leave") || c.req.path.endsWith("/operations"))
+        (c.req.path.endsWith("/leave") ||
+          c.req.path.endsWith("/operations") ||
+          /^\/v1\/families\/[^/]+\/receipts(?:\/[^/]+\/cancel)?$/.test(c.req.path))
       ))
   )
     throw new HTTPException(403);
@@ -176,4 +179,5 @@ routes.post("/v1/families/:id/operations", async (c) => {
   );
   return c.json(result, "error" in result ? 409 : 200);
 });
+routes.route("/v1/families/:id/receipts", receiptRoutes);
 export default routes;
