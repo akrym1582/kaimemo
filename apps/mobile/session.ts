@@ -1,0 +1,121 @@
+import { requireNativeModule } from "expo";
+import * as Crypto from "expo-crypto";
+import * as vault from "expo-secure-store";
+import { Base64 } from "js-base64";
+import { z } from "zod";
+
+const native = requireNativeModule<{
+  key(create: boolean): Promise<{ x: string; y: string; hardware: boolean }>;
+  sign(input: string): Promise<string>;
+  google(clientId: string, nonce: string): Promise<string>;
+}>("KaimemoDevice");
+const origin = "https://127.0.0.1:8787";
+const encode = (data: unknown) => Base64.encodeURI(JSON.stringify(data));
+const keyName = "session.refresh";
+const session = z.object({
+  access: z.string(),
+  refresh: z.string().length(43),
+  sub: z.string(),
+  sid: z.uuid(),
+});
+type Session = z.infer<typeof session>;
+let active: Omit<Session, "refresh"> | undefined;
+let pending: Promise<void> | undefined;
+export class Reauthenticate extends Error {}
+export async function forget() {
+  active = undefined;
+  await vault.deleteItemAsync(keyName);
+}
+async function request(path: string, method: string, body?: unknown, access?: string) {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (path !== "/auth/challenge") {
+    const { x, y } = await native.key(false);
+    const ath = access
+      ? (
+          await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, access, {
+            encoding: Crypto.CryptoEncoding.BASE64,
+          })
+        )
+          .replace(/\+/g, "-")
+          .replace(/\//g, "_")
+          .replace(/=+$/, "")
+      : undefined;
+    const input = `${encode({ alg: "ES256", typ: "dpop+jwt", jwk: { kty: "EC", crv: "P-256", x, y } })}.${encode({ htm: method, htu: origin + path, jti: Crypto.randomUUID(), iat: Math.floor(Date.now() / 1000), ath })}`;
+    headers.DPoP = `${input}.${await native.sign(input)}`;
+    if (access) headers.Authorization = `DPoP ${access}`;
+  }
+  const signal = new AbortController();
+  const timeout = setTimeout(() => signal.abort(), 12000);
+  try {
+    const response = await fetch(origin + path, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: signal.signal,
+    });
+    if (response.status === 401) throw new Reauthenticate();
+    if (!response.ok) throw Error("Unavailable");
+    return await response.json();
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+async function persist(result: unknown) {
+  const { refresh, ...tokens } = session.parse(result);
+  await vault.setItemAsync(keyName, refresh, { requireAuthentication: false });
+  active = tokens;
+}
+export async function login() {
+  await forget();
+  const { nonce } = await request("/auth/challenge", "POST");
+  await native.key(true);
+  let idToken: string;
+  if (process.env.EXPO_PUBLIC_MODE === "e2e") {
+    const response = await fetch("https://127.0.0.1:8788", {
+      method: "POST",
+      body: JSON.stringify({ nonce }),
+    });
+    idToken = (await response.json()).idToken;
+  } else {
+    const id = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID;
+    if (process.env.EXPO_PUBLIC_MODE !== "dev" || !id) throw Error("Google client missing");
+    idToken = await native.google(id, nonce);
+  }
+  await persist(await request("/auth/google", "POST", { idToken }));
+}
+async function renew() {
+  const refresh = await vault.getItemAsync(keyName);
+  if (!refresh) throw new Reauthenticate();
+  try {
+    await native.key(false).catch(() => {
+      throw new Reauthenticate();
+    });
+    await persist(await request("/auth/refresh", "POST", { refresh }));
+  } catch (error) {
+    if (error instanceof Reauthenticate) await forget();
+    throw error;
+  }
+}
+export async function restore() {
+  pending ??= renew().finally(() => {
+    pending = undefined;
+  });
+  return pending;
+}
+export async function api(path: string, method = "GET", body?: unknown) {
+  if (!active) await restore();
+  const before = active;
+  if (!before) throw new Reauthenticate();
+  try {
+    return await request(`/v1${path}`, method, body, before.access);
+  } catch (error) {
+    if (!(error instanceof Reauthenticate)) throw error;
+    if (before === active) await restore();
+    if (!active || before.sid !== active.sid) throw new Reauthenticate();
+    return request(`/v1${path}`, method, body, active.access);
+  }
+}
+export function identity() {
+  if (!active) throw new Reauthenticate();
+  return active.sub;
+}

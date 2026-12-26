@@ -71,4 +71,14 @@ if [[ $mode == e2e ]]; then
  run_flow retry
  test -s disconnected.png
  test -s reconnected.png
+ adb shell cmd uimode night no
+ sleep 3
+ run_flow device
+ # The emulator was booted with adb root. Inspect only the synthetic DB header.
+ adb exec-out "head -c 16 /data/data/$app/files/SQLite/*.db" | node -e '
+ const bytes=require("node:fs").readFileSync(0)
+ if(bytes.length!==16 || bytes.toString().startsWith("SQLite format 3")) process.exit(1)
+ console.log("Encrypted database header check passed")
+ ' > database-check.txt
+ for screenshot in sign-in device family reopened; do test -s "$screenshot.png"; done
 fi

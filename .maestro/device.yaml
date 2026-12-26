@@ -1,0 +1,27 @@
+appId: jp.kaimemo.e2e
+---
+- launchApp
+- tapOn: 家計簿
+- tapOn: 家族と端末
+- takeScreenshot: sign-in
+- tapOn: 架空アカウントでログイン
+- extendedWaitUntil:
+    visible: 端末の署名を確認しました
+    timeout: 18000
+- takeScreenshot: device
+- tapOn: 家族を作成
+- extendedWaitUntil:
+    visible: 暗号化して再読込済み
+    timeout: 15000
+- takeScreenshot: family
+- stopApp
+- launchApp
+- tapOn: 家計簿
+- tapOn: 家族と端末
+- tapOn: 保存した端末で再接続
+- extendedWaitUntil:
+    visible: わが家を開く
+    timeout: 15000
+- tapOn: わが家を開く
+- assertVisible: 暗号化して再読込済み
+- takeScreenshot: reopened

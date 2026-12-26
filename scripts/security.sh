@@ -7,4 +7,4 @@ cleanup(){
 trap cleanup EXIT
 bash scripts/tls.sh 2>/dev/null
 source scripts/local-test.sh
-NODE_EXTRA_CA_CERTS=$PWD/.tls/ca.crt node --test scripts/security.test.mjs
+SECURITY_STATE="$state/db" NODE_EXTRA_CA_CERTS=$PWD/.tls/ca.crt node --test scripts/security.test.mjs

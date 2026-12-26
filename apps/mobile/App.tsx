@@ -1,3 +1,4 @@
+import { FamilyPanel } from "./Family";
 import { historySchema, type History } from "@kaimemo/contracts";
 import { per100g } from "@kaimemo/domain";
 import * as SecureStore from "expo-secure-store";
@@ -66,6 +67,8 @@ function Main() {
     }
   }
   const title = [styles.title, { color }];
+  const [familyOpen, setFamilyOpen] = useState(false);
+  if (familyOpen) return <FamilyPanel close={() => setFamilyOpen(false)} />;
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: dark ? "#0D1D33" : "#F5F8FE" }}>
       <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
@@ -76,6 +79,15 @@ function Main() {
             {demo ? "デモ・同期なし" : "ローカル試験・同期なし"}
           </Text>
         </View>
+        {tab === 1 && !demo && (
+          <Pressable
+            accessibilityRole="button"
+            style={styles.button}
+            onPress={() => setFamilyOpen(true)}
+          >
+            <Text style={styles.white}>家族と端末</Text>
+          </Pressable>
+        )}
         {tab === 0 && (
           <>
             <View style={[styles.panel, styles.primary]}>

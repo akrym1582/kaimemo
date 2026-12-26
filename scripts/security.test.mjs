@@ -141,3 +141,40 @@ test("D1 role and membership before family SQLite, invite race, removal, leave a
   await a.call(record, "GET", undefined, 403);
   assert.deepEqual(await c.call(`${other}/registration`), { label: "other" });
 });
+
+test("expired QR and sessions fail against the same local D1", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const state = process.env.SECURITY_STATE;
+  assert.ok(state);
+  const [a, b] = await Promise.all([device(), device()]);
+  await a.login("A");
+  await b.login("B");
+  const { id } = await a.call("/v1/families", "POST", { name: "expired" });
+  const invite = await a.call(`/v1/families/${id}/invite`, "POST");
+  // Age the records via local D1 only. No test-only endpoints or authentication bypass.
+  function age(table) {
+    execFileSync(
+      "pnpm",
+      [
+        "--filter",
+        "@kaimemo/api",
+        "exec",
+        "wrangler",
+        "d1",
+        "execute",
+        "DB",
+        "--local",
+        "--persist-to",
+        state,
+        "--command",
+        `UPDATE ${table} SET expires=1`,
+      ],
+      { stdio: "pipe" },
+    );
+  }
+  age("invitations");
+  await b.call("/v1/accept", "POST", invite, 403);
+  age("sessions");
+  await a.call("/v1/me", "GET", undefined, 401);
+  await b.refresh(undefined, 401);
+});
