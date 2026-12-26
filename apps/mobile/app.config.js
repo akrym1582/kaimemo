@@ -89,6 +89,9 @@ module.exports = () => {
               "RECEIVE_BOOT_COMPLETED",
             ].map((p) => `android.permission.${p}`)
           : []),
+        ...(mode === "demo"
+          ? ["com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE"]
+          : []),
         "android.permission.RECORD_AUDIO",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",

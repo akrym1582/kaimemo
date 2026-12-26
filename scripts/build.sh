@@ -56,7 +56,7 @@ for apk in kaimemo-{arm64-v8a,x86_64}.apk;do
  "$tools/aapt" dump xmltree "$apk" AndroidManifest.xml > "$dir/$arch.manifest"
  if grep -Eq 'android.intent.action.SEND|exp\+kaimemo|kaimemo_trust' "$dir/$arch.manifest";then exit 1;fi
  "$tools/aapt" dump permissions "$apk" > "$dir/$arch.permissions"
- if grep -F "name='android.permission." "$dir/$arch.permissions";then exit 1;fi
+ if grep '^uses-permission' "$dir/$arch.permissions" | grep -vF "name='jp.kaimemo.demo.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'";then exit 1;fi
  sha256sum "$apk" >> "$arch.txt"
  cp "$arch.txt" "$dir/"
 done

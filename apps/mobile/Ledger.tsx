@@ -13,6 +13,7 @@ import {
   BackHandler,
   Pressable,
   Image,
+  Keyboard,
   ScrollView,
   StatusBar,
   Text,
@@ -125,6 +126,11 @@ export function Ledger({ family, name, start, close }: Props) {
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (!lock.current) {
+        // A late Android back event during IME teardown must not discard a draft.
+        if ((existing || draft) && TextInput.State.currentlyFocusedInput()) {
+          Keyboard.dismiss();
+          return true;
+        }
         if (existing && !blocked) editing(undefined);
         else if (draft && !blocked) set(undefined);
         else if (demo) {

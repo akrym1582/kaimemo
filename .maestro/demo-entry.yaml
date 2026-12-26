@@ -2,6 +2,16 @@ appId: jp.kaimemo.demo
 ---
 - launchApp:
     clearState: true
+# Only handle the AOSP cold-boot dialog. Application ANRs must still fail.
+- extendedWaitUntil:
+    visible: "306 円|「システム UI」は応答していません"
+    timeout: 25000
+- runFlow:
+    when:
+      visible: "「システム UI」は応答していません"
+    commands:
+      - takeScreenshot: system-ui-wait
+      - tapOn: 待機
 - extendedWaitUntil:
     visible: "306 円"
     timeout: 20000
