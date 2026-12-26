@@ -1,3 +1,4 @@
+import { mode } from "./mode";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useState, useRef, useEffect } from "react";
 import { Alert, AppState, Pressable, ScrollView, Text, View, useColorScheme } from "react-native";
@@ -152,15 +153,10 @@ export function FamilyPanel({ close }: { close: () => void }) {
         ) : null}
         {!me ? (
           <>
-            {button(
-              process.env.EXPO_PUBLIC_MODE === "e2e"
-                ? "架空アカウントでログイン"
-                : "Google でログイン",
-              async () => {
-                await login();
-                await reload();
-              },
-            )}
+            {button(mode === "e2e" ? "架空アカウントでログイン" : "Google でログイン", async () => {
+              await login();
+              await reload();
+            })}
             {button("保存した端末で再接続", async () => {
               await restore();
               await reload();

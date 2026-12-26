@@ -1,3 +1,4 @@
+import { mode } from "./mode";
 import * as Crypto from "expo-crypto";
 import * as vault from "expo-secure-store";
 import { openDatabaseAsync } from "expo-sqlite";
@@ -32,7 +33,7 @@ export async function saveRegistration(family: string, label: string) {
     } finally {
       await db.closeAsync();
     }
-    if (process.env.EXPO_PUBLIC_MODE === "e2e") {
+    if (mode === "e2e") {
       const wrong = (key.startsWith("0") ? "1" : "0") + key.slice(1);
       const unexpected = await open(file, wrong).catch(() => null);
       if (unexpected) {

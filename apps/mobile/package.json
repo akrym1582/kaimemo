@@ -9,6 +9,7 @@
     "@kaimemo/contracts": "workspace:*",
     "@kaimemo/domain": "workspace:*",
     "expo": "~55.0.32",
+    "expo-application": "~55.0.19",
     "expo-camera": "~55.0.23",
     "expo-crypto": "~55.0.19",
     "expo-dev-client": "~55.0.0",

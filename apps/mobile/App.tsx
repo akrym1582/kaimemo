@@ -1,3 +1,4 @@
+import { mode } from "./mode";
 import { FamilyPanel } from "./Family";
 import { historySchema, type History } from "@kaimemo/contracts";
 import { per100g } from "@kaimemo/domain";
@@ -17,7 +18,7 @@ import {
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import useSWR from "swr";
 
-const demo = process.env.EXPO_PUBLIC_MODE === "demo";
+const demo = mode === "demo";
 const tabs = ["ホーム", "家計簿", "取込", "特売", "買い物"];
 const icons = [House, NotebookText, Camera, Tag, ShoppingBag];
 const tabAtom = atom(0);

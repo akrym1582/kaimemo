@@ -4,18 +4,24 @@ export EXPO_PUBLIC_MODE=${1:?e2e or demo} NODE_ENV=production
 case "$1" in
  e2e) bash scripts/tls.sh; abi=x86_64 ;;
  demo) abi=x86_64,arm64-v8a ;;
+ smoke) export EXPO_PUBLIC_MODE=demo; abi=x86_64 ;;
  *) exit 2 ;;
 esac
 cd apps/mobile
 pnpm exec expo prebuild --clean --platform android --no-install
 cd android
 grep -Fq gradle-9.0.0-bin.zip gradle/wrapper/gradle-wrapper.properties
-if [[ $1 == demo ]]; then
+if [[ $EXPO_PUBLIC_MODE == demo ]]; then
  test ! -e app/src/main/res/raw/local_ca.crt
+fi
+if [[ $1 == demo ]]; then
  sed -i '/^        release {/,/^        }/s/signingConfig signingConfigs.debug/signingConfig null/' app/build.gradle
 fi
 ./gradlew :app:assembleRelease -PreactNativeArchitectures="$abi" --max-workers=2 --no-daemon
-if [[ $1 == demo ]]; then
+if [[ $1 == smoke ]]; then
+ mkdir -p ../../../preview
+ cp app/build/outputs/apk/release/app-release.apk ../../../preview/kaimemo.apk
+elif [[ $1 == demo ]]; then
  mkdir -p ../../../preview
  tools="$ANDROID_HOME/build-tools/36.0.0"
  export PREVIEW_PASSWORD=$(openssl rand -hex 24)

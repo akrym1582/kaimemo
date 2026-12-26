@@ -1,3 +1,4 @@
+import { mode } from "./mode";
 import { requireNativeModule } from "expo";
 import * as Crypto from "expo-crypto";
 import * as vault from "expo-secure-store";
@@ -70,7 +71,7 @@ export async function login() {
   const { nonce } = await request("/auth/challenge", "POST");
   await native.key(true);
   let idToken: string;
-  if (process.env.EXPO_PUBLIC_MODE === "e2e") {
+  if (mode === "e2e") {
     const response = await fetch("https://127.0.0.1:8788", {
       method: "POST",
       body: JSON.stringify({ nonce }),
@@ -78,7 +79,7 @@ export async function login() {
     idToken = (await response.json()).idToken;
   } else {
     const id = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID;
-    if (process.env.EXPO_PUBLIC_MODE !== "dev" || !id) throw Error("Google client missing");
+    if (mode !== "dev" || !id) throw Error("Google client missing");
     idToken = await native.google(id, nonce);
   }
   await persist(await request("/auth/google", "POST", { idToken }));
