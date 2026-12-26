@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+defaults:
+  run:
+    shell: bash
 permissions:
   contents: read
 env:
@@ -41,18 +44,32 @@ jobs:
         run: |
           sudo chmod 666 /dev/kvm
           test -w /dev/kvm
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "system-images;android-35;google_apis;x86_64" "emulator"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "system-images;android-35;google_apis;x86_64" "emulator" "platform-tools"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "ANDROID_AVD_HOME=$RUNNER_TEMP/avd" >> "$GITHUB_ENV"
           curl --retry 3 -fsSL https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.0.10/maestro.zip -o "$RUNNER_TEMP/maestro.zip"
           echo "dbdcfbe2b673e1a6f40c65664f1ed5becad0b0a40e35d0e203dff511d05032f6  $RUNNER_TEMP/maestro.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
           chmod +x "$RUNNER_TEMP/maestro/bin/maestro"
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+      - name: Prepare test device
+        run: |
+          adb version
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n sample -p "$ANDROID_AVD_HOME/sample.avd" -k "system-images;android-35;google_apis;x86_64" --device pixel_6
+          "$ANDROID_HOME/emulator/emulator" -list-avds | tee evidence/avds.txt
+          grep -qx sample evidence/avds.txt
       - run: bash scripts/build.sh e2e
       - name: Boot emulator and test
         run: |
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n sample -k "system-images;android-35;google_apis;x86_64" --device pixel_6
           "$ANDROID_HOME/emulator/emulator" -avd sample -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -timezone Asia/Tokyo -prop persist.sys.locale=ja-JP > evidence/boot.log 2>&1 &
-          timeout 300 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          emulator=$!
+          for attempt in {1..100}; do
+            kill -0 "$emulator" || { tail evidence/boot.log; exit 1; }
+            if [[ $(adb shell getprop sys.boot_completed 2>/dev/null) == 1 ]]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed)" = 1
           pnpm test:e2e
       - name: Sign and smoke-test offline demo
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

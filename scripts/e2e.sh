@@ -53,10 +53,9 @@ for screenshot in home history empty list restored; do test -s "$screenshot.png"
 adb shell wm size 880x1760
 adb shell settings put system font_scale 1.4
 adb shell cmd uimode night yes
-adb shell am force-stop "$app"
-adb shell monkey -p "$app" 1
-sleep 6
-adb exec-out screencap -p > small-dark-large.png
+run_flow small
+test -s small-dark-large.png
+test -s small-list.png
 if [[ $mode == e2e ]]; then
  adb reverse --remove tcp:8787
  adb shell settings put system font_scale 1.0
@@ -64,4 +63,6 @@ if [[ $mode == e2e ]]; then
  run_flow offline
  adb reverse tcp:8787 tcp:8787
  run_flow retry
+ test -s disconnected.png
+ test -s reconnected.png
 fi
