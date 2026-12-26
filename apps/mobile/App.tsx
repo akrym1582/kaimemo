@@ -138,16 +138,19 @@ function Main() {
               {["レシートを撮る", "チラシを取り込む"].map((label, i) => {
                 const Icon = i === 0 ? Camera : FileText;
                 return (
-                  <View
+                  <Pressable
                     key={label}
+                    disabled={i !== 0 || demo}
+                    accessibilityRole="button"
+                    onPress={() => setFamilyOpen(true)}
                     style={[styles.action, i === 0 ? { backgroundColor: tint } : card]}
                   >
                     <Icon color={blue} />
                     <Text style={{ color: blue, fontWeight: "bold", textAlign: "center" }}>
                       {label}
                     </Text>
-                    <Text style={{ color }}>準備中</Text>
-                  </View>
+                    <Text style={{ color }}>{!demo && i === 0 ? "家族を選択" : "準備中"}</Text>
+                  </Pressable>
                 );
               })}
             </View>
@@ -242,7 +245,11 @@ function Main() {
             )}
           </>
         )}
-        <Text style={{ color }}>架空の例です。画像取込と特売は準備中です</Text>
+        <Text style={{ color }}>
+          {demo
+            ? "架空の例です。画像取込と特売は準備中です"
+            : "架空の例です。画像は家族の「取込」から選べます。"}
+        </Text>
       </ScrollView>
       <View style={[{ flexDirection: "row" }, card]}>
         {tabs.map((label, i) => {

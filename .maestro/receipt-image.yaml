@@ -5,7 +5,10 @@ appId: jp.kaimemo.e2e
     visible: ".*Receipt.*"
     timeout: 15000
 - takeScreenshot: picker
-- tapOn: ".*Receipt.*"
+# DocumentsUI labels the expand icon with the filename. Select the only
+# thumbnail itself on the clean API 35 device, away from that icon.
+- tapOn:
+    point: "15%,33%"
 - extendedWaitUntil:
     visible: 原画像・OCR原文を見る
     timeout: 50000
