@@ -62,6 +62,14 @@ sleep 5
 run_flow small
 test -s small-dark-large.png
 test -s small-list.png
+if [[ $mode == demo ]]; then
+ adb shell settings put system font_scale 1.0
+ adb shell wm size reset
+ adb shell cmd uimode night no
+ sleep 5
+ run_flow demo-entry
+ test -s demo-entry.png
+fi
 if [[ $mode == e2e ]]; then
  adb reverse --remove tcp:8787
  adb shell settings put system font_scale 1.0
@@ -75,6 +83,17 @@ if [[ $mode == e2e ]]; then
  adb shell cmd uimode night no
  sleep 3
  run_flow device
+ adb shell pkill -INT screenrecord || true
+ sleep 2
+ adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" seed > ledger.txt
+ run_flow open
+ adb reverse --remove tcp:8787
+ run_flow ledger
+ adb reverse tcp:8787 tcp:8787
+ run_flow resume
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" check >> ledger.txt
+ for screenshot in ledger keyboard manual queued synced prices shared-list; do test -s "$screenshot.png"; done
  # The emulator was booted with adb root. Inspect only the synthetic DB header.
  adb exec-out "head -c 16 /data/data/$app/files/SQLite/*.db" | node -e '
  const bytes=require("node:fs").readFileSync(0)

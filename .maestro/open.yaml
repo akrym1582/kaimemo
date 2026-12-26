@@ -1,0 +1,7 @@
+appId: jp.kaimemo.e2e
+---
+- tapOn: 家族の家計簿を開く
+- extendedWaitUntil:
+    visible: "1,200 円"
+    timeout: 15000
+- takeScreenshot: ledger

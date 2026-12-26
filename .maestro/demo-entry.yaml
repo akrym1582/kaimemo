@@ -1,0 +1,22 @@
+appId: jp.kaimemo.demo
+---
+- launchApp
+- tapOn: ホーム
+- tapOn: 手入力で登録
+- tapOn:
+    id: shop
+- inputText: Demo
+- hideKeyboard
+- tapOn:
+    id: product0
+- inputText: Milk
+- hideKeyboard
+- tapOn:
+    id: yen0
+- inputText: "800"
+- hideKeyboard
+- scrollUntilVisible:
+    element: 確定して保存
+- tapOn: 確定して保存
+- assertVisible: "800 円"
+- takeScreenshot: demo-entry

@@ -157,3 +157,85 @@ test("same Android key, different account cannot inherit membership or revoke ot
   await a.call(`/v1/families/${id}/registration`, "PUT", { label: "recovered" });
   assert.deepEqual(await a.call(`/v1/families/${id}/registration`), { label: "recovered" });
 });
+
+import { monthly, prices } from "../packages/domain/index.ts";
+test("real family ledger: offline replay, conflict, totals, list uniqueness and exclusion", async () => {
+  const [a, b, c] = await Promise.all([device(), device(), device()]);
+  for (const [client, sub] of [
+    [a, "A"],
+    [b, "B"],
+    [c, "C"],
+  ])
+    await client.login(sub);
+  const make = async (client) =>
+    `/v1/families/${(await client.call("/v1/families", "POST", { name: "test" })).id}`;
+  const root = await make(a),
+    other = await make(c);
+  await b.call("/v1/accept", "POST", await a.call(`${root}/invite`, "POST"));
+  const read = (client, status = 200) => client.call(`${root}/changes`, "GET", undefined, status);
+  const write = (client, op, status = 200) => client.call(`${root}/operations`, "POST", op, status);
+  const cmd = (yen, status = "confirmed") => ({
+    op: randomUUID(),
+    base: 0,
+    id: randomUUID(),
+    value: {
+      kind: "purchase",
+      date: "2026-01-03",
+      shop: "Store",
+      status,
+      lines: [{ name: "Milk", quantity: 2, yen }],
+    },
+  });
+  const first = cmd(1200),
+    queued = cmd(800);
+  await write(a, first);
+  await write(a, cmd(500, "draft"));
+  assert.equal(monthly(await read(a), "2026-01"), 1200);
+  await Promise.all([write(b, queued), write(b, queued), write(a, first)]);
+  for (const client of [a, b]) assert.equal(monthly(await read(client), "2026-01"), 2000);
+  await write(a, { ...first, value: cmd(20).value }, 409);
+  await write(a, cmd(-1), 400);
+  await read(c, 403);
+  await write(c, cmd(123), 403);
+  assert.deepEqual(await c.call(`${other}/changes`), []);
+  const edit = { ...cmd(1100), base: 1, id: first.id };
+  await write(a, edit);
+  await write(b, { ...cmd(900), base: 1, id: first.id }, 409);
+  assert.equal((await write(a, first)).version, 1);
+  assert.equal(monthly(await read(b), "2026-01"), 1900);
+  assert.deepEqual(
+    prices(await read(a)).map((x) => x.price),
+    [550, 400],
+  );
+  const item = {
+    id: randomUUID(),
+    op: randomUUID(),
+    base: 0,
+    value: { kind: "item", name: "ＭＩＬＫ", quantity: 1, done: false },
+  };
+  await write(b, item);
+  await write(
+    a,
+    { ...item, id: randomUUID(), op: randomUUID(), value: { ...item.value, name: " milk " } },
+    409,
+  );
+  await write(a, {
+    ...item,
+    op: randomUUID(),
+    base: 1,
+    value: { ...item.value, done: true, quantity: 2 },
+  });
+  await write(b, { ...cmd(800, "cancelled"), base: 1, id: queued.id });
+  const fresh = await device();
+  await fresh.login("A");
+  const rows = await read(fresh);
+  assert.equal(monthly(rows, "2026-01"), 1100);
+  assert.equal(rows.filter((r) => r.value.kind === "item").length, 1);
+  assert.equal(rows.find((r) => r.id === item.id).value.done, true);
+  await a.call(`${root}/members/${b.tokens.sub}`, "DELETE");
+  await read(b, 403);
+  await write(b, queued, 403);
+  await write(b, cmd(10), 403);
+  await a.call(`${root}/remove`, "DELETE");
+  await read(a, 403);
+});

@@ -1,3 +1,5 @@
+import type { Operation, Row } from "@kaimemo/contracts";
+import { productKey } from "@kaimemo/domain";
 import { DurableObject } from "cloudflare:workers";
 export class FamilyStore extends DurableObject {
   private active() {
@@ -25,8 +27,66 @@ export class FamilyStore extends DurableObject {
         .toArray()[0] ?? { label: null }
     );
   }
+  private ledger() {
+    const sql = this.active();
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS entries(id TEXT PRIMARY KEY,version INTEGER NOT NULL, body TEXT NOT NULL, pending_name TEXT UNIQUE)",
+    );
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS receipts(op TEXT PRIMARY KEY,actor TEXT NOT NULL, payload TEXT NOT NULL, version INTEGER NOT NULL)",
+    );
+    return sql;
+  }
+  async entries(): Promise<Row[]> {
+    return this.ledger()
+      .exec<{ id: string; version: number; body: string }>(
+        "SELECT id,version,body FROM entries ORDER BY rowid",
+      )
+      .toArray()
+      .map(({ id, version, body }) => ({ id, version, value: JSON.parse(body) }));
+  }
+  async apply(actor: string, change: Operation) {
+    return this.ctx.storage.transactionSync(() => {
+      const sql = this.ledger(),
+        { id, value, op, base } = change;
+      const payload = JSON.stringify(change);
+      const prior = sql
+        .exec<{ actor: string; payload: string; version: number }>(
+          "SELECT * FROM receipts WHERE op=?",
+          op,
+        )
+        .toArray()[0];
+      if (prior)
+        return prior.actor === actor && prior.payload === payload
+          ? { version: prior.version }
+          : { error: "reuse" };
+      const old = sql
+        .exec<{ version: number; body: string }>("SELECT version,body FROM entries WHERE id=?", id)
+        .toArray()[0];
+      if ((old?.version ?? 0) !== base || (old && JSON.parse(old.body).kind !== value.kind))
+        return { error: "version" };
+      const name = value.kind === "item" && !value.done ? productKey(value.name) : null;
+      if (
+        name !== null &&
+        sql.exec("SELECT 1 FROM entries WHERE pending_name=? AND id<>?", name, id).toArray().length
+      )
+        return { error: "duplicate" };
+      const version = base + 1;
+      sql.exec(
+        "INSERT INTO entries VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,body=excluded.body,pending_name=excluded.pending_name",
+        id,
+        version,
+        JSON.stringify(value),
+        name,
+      );
+      sql.exec("INSERT INTO receipts VALUES(?,?,?,?)", op, actor, payload, version);
+      return { version };
+    });
+  }
   async erase() {
     this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec("DROP TABLE IF EXISTS entries");
+      this.ctx.storage.sql.exec("DROP TABLE IF EXISTS receipts");
       this.ctx.storage.sql.exec("DROP TABLE IF EXISTS registration");
       this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS erased (id INTEGER PRIMARY KEY)");
     });

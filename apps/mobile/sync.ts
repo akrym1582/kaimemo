@@ -1,0 +1,84 @@
+import { snapshot, type Operation } from "@kaimemo/contracts";
+import { overlay } from "@kaimemo/domain";
+import { bookFile, purgeExcept, type Book } from "./database";
+import { api, identity, Conflict, Denied, Reauthenticate, forget } from "./session";
+
+// One writer per mounted ledger. Switching screens waits for the current operation.
+export function synchronizer(
+  family: string | null,
+  display: (b: Book) => void,
+  revoked: (failed: boolean) => void,
+) {
+  const user = family ? identity() : null;
+  let closed = false,
+    tail = Promise.resolve();
+  async function run(sync: boolean, change?: Operation, resolve?: string) {
+    if (closed) return;
+    if (user && identity() !== user) throw new Reauthenticate();
+    const file = await bookFile(family);
+    const book = file.book;
+    function publish() {
+      if (!closed) display({ ...book, queue: [...book.queue], conflicts: [...book.conflicts] });
+    }
+    try {
+      if (resolve) book.conflicts = book.conflicts.filter((c) => c.op !== resolve);
+      if (change) {
+        if (family) book.queue.push(change);
+        else book.rows = overlay(book.rows, [change]);
+      }
+      if (change || resolve) await file.save();
+      publish();
+      if (!sync || !family) return;
+      const root = `/families/${family}`;
+      for (const op of [...book.queue]) {
+        if (closed) return;
+        try {
+          if (book.conflicts.some((c) => c.id === op.id) && !resolve) throw new Conflict();
+          await api(`${root}/operations`, "POST", op);
+          book.rows = overlay(book.rows, [op]);
+        } catch (e) {
+          if (!(e instanceof Conflict)) throw e;
+          book.conflicts.push(op);
+        }
+        book.queue.shift();
+        await file.save();
+        publish();
+      }
+      if (closed) return;
+      book.rows = snapshot.parse(await api(`${root}/changes`));
+      await file.save();
+      publish();
+    } finally {
+      await file.close();
+    }
+  }
+  function submit(sync: boolean, change?: Operation, resolve?: string) {
+    const work = tail
+      .then(() => run(sync, change, resolve))
+      .catch(async (e) => {
+        if (e instanceof Reauthenticate || e instanceof Denied) {
+          closed = true;
+          let failed = false;
+          try {
+            if (e instanceof Reauthenticate) {
+              await forget();
+              await purgeExcept();
+            } else if (family) await purgeExcept([], family);
+          } catch {
+            failed = true;
+          }
+          revoked(failed);
+        }
+        throw e;
+      });
+    tail = work.catch(() => {});
+    return work;
+  }
+  return {
+    submit,
+    async stop() {
+      closed = true;
+      await tail;
+    },
+  };
+}

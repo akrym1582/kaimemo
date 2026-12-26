@@ -1,3 +1,4 @@
+import { operation } from "@kaimemo/contracts";
 import { Hono } from "hono";
 import { z } from "zod";
 import { HTTPException } from "hono/http-exception";
@@ -105,7 +106,10 @@ routes.use("/v1/families/:id/*", async (c, next) => {
       !(member.role === "owner" && c.req.method === "DELETE" && c.req.path.endsWith("/remove"))) ||
     (member.role !== "owner" &&
       c.req.method !== "GET" &&
-      !(c.req.method === "POST" && c.req.path.endsWith("/leave")))
+      !(
+        c.req.method === "POST" &&
+        (c.req.path.endsWith("/leave") || c.req.path.endsWith("/operations"))
+      ))
   )
     throw new HTTPException(403);
   await next();
@@ -160,5 +164,16 @@ routes.delete("/v1/families/:id/remove", async (c) => {
   await c.env.FAMILY_DB.getByName(id).erase();
   await c.env.DB.prepare("DELETE FROM families WHERE id=? AND deleting=1").bind(id).run();
   return c.json({ ok: true });
+});
+routes.get("/v1/families/:id/changes", async (c) =>
+  c.json(await c.env.FAMILY_DB.getByName(c.req.param("id")).entries()),
+);
+routes.post("/v1/families/:id/operations", async (c) => {
+  const change = operation.parse(await c.req.json());
+  const result = await c.env.FAMILY_DB.getByName(c.req.param("id")).apply(
+    c.var.principal.sub,
+    change,
+  );
+  return c.json(result, "error" in result ? 409 : 200);
 });
 export default routes;
