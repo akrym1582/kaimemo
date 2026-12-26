@@ -36,6 +36,7 @@ jobs:
           pnpm lint
           pnpm typecheck
           pnpm test | tee evidence/tests.txt
+          pnpm test:security | tee evidence/security.txt
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -79,6 +80,9 @@ jobs:
           adb reboot
           adb wait-for-device
           timeout 240 bash -c 'until [[ $(adb shell getprop sys.boot_completed) == 1 ]]; do sleep 3; done'
+          adb root
+          adb wait-for-device
+          test "$(adb shell id -u)" = 0
           adb shell getprop persist.sys.locale | tee evidence/locale.txt
           grep -q ja-JP evidence/locale.txt
           for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
@@ -86,6 +90,11 @@ jobs:
           done
           sleep 25
           pnpm test:e2e
+      - name: Smoke-test demo using disposable test build on PR
+        if: github.event_name == 'pull_request'
+        run: |
+          bash scripts/build.sh smoke
+          bash scripts/e2e.sh demo
       - name: Sign and smoke-test offline demo
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |

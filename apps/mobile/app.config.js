@@ -45,6 +45,7 @@ module.exports = () => {
       package: `jp.kaimemo.${mode}`,
       allowBackup: false,
       blockedPermissions: [
+        ...(mode === "demo" ? ["android.permission.CAMERA"] : []),
         "android.permission.RECORD_AUDIO",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
@@ -52,6 +53,8 @@ module.exports = () => {
     },
     plugins: [
       "expo-secure-store",
+      ["expo-sqlite", { useSQLCipher: true }],
+      ["expo-camera", { recordAudioAndroid: false }],
       ...(mode === "demo" ? [] : [localTrust]),
       ...(mode === "dev" ? ["expo-dev-client"] : []),
     ],

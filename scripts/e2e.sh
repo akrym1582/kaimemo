@@ -15,6 +15,7 @@ cleanup(){
    adb exec-out screencap -p > "$out/failure.png"
  fi
  if [[ -n ${worker:-} ]]; then kill -- -"$worker"; fi
+ if [[ -n ${issuer:-} ]]; then kill "$issuer"; adb reverse --remove tcp:8788; fi
  adb reverse --remove tcp:8787
  echo "$status" > "$out/exit-code.txt"
  exit "$status"
@@ -31,9 +32,8 @@ adb shell wm size > "$out/device.txt"
 adb shell wm density >> "$out/device.txt"
 sleep 5
 if [[ $mode == e2e ]]; then
- setsid pnpm dev:api > "${RUNNER_TEMP:-$PWD}/worker.log" 2>&1 &
- worker=$!
- curl --retry 30 --retry-connrefused --retry-delay 1 --max-time 5 --cacert .tls/ca.crt -fsS https://127.0.0.1:8787/health | grep -q '"ok":true'
+ source scripts/local-test.sh
+ adb reverse tcp:8788 tcp:8788
  adb reverse tcp:8787 tcp:8787
  apk=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
  banner='ローカル試験・同期なし'
@@ -44,6 +44,7 @@ fi
 adb install "$apk"
 adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
 sleep 1
+project=$PWD
 flows=$PWD/.maestro
 cd "$out"
 run_flow() {
@@ -71,4 +72,18 @@ if [[ $mode == e2e ]]; then
  run_flow retry
  test -s disconnected.png
  test -s reconnected.png
+ adb shell cmd uimode night no
+ sleep 3
+ run_flow device
+ # The emulator was booted with adb root. Inspect only the synthetic DB header.
+ adb exec-out "head -c 16 /data/data/$app/files/SQLite/*.db" | node -e '
+ const bytes=require("node:fs").readFileSync(0)
+ if(bytes.length!==16 || bytes.toString().startsWith("SQLite format 3")) process.exit(1)
+ console.log("Encrypted database header check passed")
+ ' > database-check.txt
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/revoke.mjs"
+ run_flow revoked
+ test -z "$(adb shell "find /data/data/$app/files/SQLite -name '*.db*'")"
+ echo "Local registration removed on revocation" >> database-check.txt
+ for screenshot in sign-in device family reopened revoked; do test -s "$screenshot.png"; done
 fi

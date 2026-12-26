@@ -9,15 +9,22 @@
     "@kaimemo/contracts": "workspace:*",
     "@kaimemo/domain": "workspace:*",
     "expo": "~55.0.32",
+    "expo-application": "~55.0.19",
+    "expo-camera": "~55.0.23",
+    "expo-crypto": "~55.0.19",
     "expo-dev-client": "~55.0.0",
     "expo-secure-store": "~55.0.0",
+    "expo-sqlite": "~55.0.20",
     "expo-system-ui": "~55.0.22",
     "jotai": "^2",
+    "js-base64": "^3.9.11",
     "lucide-react-native": "^1.96.0",
     "react": "19.2.0",
     "react-native": "0.83.10",
+    "react-native-qrcode-svg": "^6.3.60",
     "react-native-safe-area-context": "~5.6.2",
     "react-native-svg": "15.15.3",
-    "swr": "^2"
+    "swr": "^2",
+    "zod": "^4.6.7"
   }
 }

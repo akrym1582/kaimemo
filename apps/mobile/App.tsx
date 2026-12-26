@@ -1,3 +1,5 @@
+import { mode } from "./mode";
+import { FamilyPanel } from "./Family";
 import { historySchema, type History } from "@kaimemo/contracts";
 import { per100g } from "@kaimemo/domain";
 import * as SecureStore from "expo-secure-store";
@@ -16,8 +18,8 @@ import {
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import useSWR from "swr";
 
-const demo = process.env.EXPO_PUBLIC_MODE === "demo";
-const tabs = ["ホーム", "家計簿", "取り込み", "特売", "買い物"];
+const demo = mode === "demo";
+const tabs = ["ホーム", "家計簿", "取込", "特売", "買い物"];
 const icons = [House, NotebookText, Camera, Tag, ShoppingBag];
 const tabAtom = atom(0);
 const milkKey = "sample.milk";
@@ -66,6 +68,8 @@ function Main() {
     }
   }
   const title = [styles.title, { color }];
+  const [familyOpen, setFamilyOpen] = useState(false);
+  if (familyOpen) return <FamilyPanel close={() => setFamilyOpen(false)} />;
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: dark ? "#0D1D33" : "#F5F8FE" }}>
       <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
@@ -76,10 +80,19 @@ function Main() {
             {demo ? "デモ・同期なし" : "ローカル試験・同期なし"}
           </Text>
         </View>
+        {tab === 1 && !demo && (
+          <Pressable
+            accessibilityRole="button"
+            style={styles.button}
+            onPress={() => setFamilyOpen(true)}
+          >
+            <Text style={styles.white}>家族と端末</Text>
+          </Pressable>
+        )}
         {tab === 0 && (
           <>
             <View style={[styles.panel, styles.primary]}>
-              <Text style={styles.white}>今月の支出 ・ 架空の登録分</Text>
+              <Text style={styles.white}>今月の支出（架空）</Text>
               <View style={styles.row}>
                 <Text style={[styles.white, { fontSize: 40 }]}>
                   {data && !error
@@ -146,9 +159,7 @@ function Main() {
                     </Text>
                   </View>
                   <Text style={{ color: blue, fontWeight: "bold" }}>
-                    {row.per100g === null
-                      ? "比較なし"
-                      : `100gあたり${row.per100g.toFixed(1)}円`}
+                    {row.per100g === null ? "比較なし" : `100gあたり${row.per100g.toFixed(1)}円`}
                   </Text>
                 </View>
               ))
