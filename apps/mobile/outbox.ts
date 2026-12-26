@@ -1,7 +1,13 @@
-import type { Operation, Row } from "../../packages/contracts/index.ts";
+import type { Operation, Row, Scan } from "../../packages/contracts/index.ts";
 import { overlay } from "../../packages/domain/index.ts";
 
-export type Book = { awaiting?: boolean; rows: Row[]; queue: Operation[]; conflicts: Operation[] };
+export type Book = {
+  scan?: Scan;
+  awaiting?: boolean;
+  rows: Row[];
+  queue: Operation[];
+  conflicts: Operation[];
+};
 
 // Only a definitive response moves a change out of the outbox. A lost response
 // leaves the original ID intact. Never rebase a dependent edit automatically.

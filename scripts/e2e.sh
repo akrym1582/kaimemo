@@ -101,6 +101,20 @@ if [[ $mode == e2e ]]; then
  adb shell 'rm -f /data/data/jp.kaimemo.e2e/files/SQLite/*.db*'
  test -z "$(adb shell "find /data/data/$app/files/SQLite -name '*.db*'")"
  run_flow refetch
+ adb shell pkill -INT screenrecord || true
+ sleep 2
+ adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
+ adb shell pm grant jp.kaimemo.e2e android.permission.CAMERA
+ cp "$project/fixtures/Receipt.png" "$out/fixture.png"
+ adb push "$out/fixture.png" /sdcard/Download/Receipt.png
+ adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/Receipt.png
+ run_flow receipt-camera
+ adb reverse --remove tcp:8787
+ run_flow receipt-image
+ adb reverse tcp:8787 tcp:8787
+ run_flow receipt-save
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" receipt >> ledger.txt
+ for screenshot in intake camera picker masked original recognized ai-offline candidate tax corrected saved; do test -s "$screenshot.png"; done
  for screenshot in ledger keyboard manual queued synced prices shared-list refetched; do test -s "$screenshot.png"; done
  # The emulator was booted with adb root. Inspect only the synthetic DB header.
  adb exec-out "head -c 16 /data/data/$app/files/SQLite/*.db" | node -e '

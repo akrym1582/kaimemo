@@ -1,0 +1,45 @@
+import type { Scan, Candidate, Operation } from "../../packages/contracts/index.ts";
+import type { Book } from "./outbox.ts";
+
+export type EditScan =
+  | { type: "new"; scan: Scan }
+  | { type: "discard"; job: string }
+  | { type: "result" | "edit"; job: string; review: Candidate }
+  | { type: "retry"; job: string; next: string };
+export function updateScan(book: Book, edit: EditScan) {
+  const current = book.scan;
+  if (edit.type === "new") {
+    if (
+      current ||
+      [...book.rows, ...book.queue, ...book.conflicts].some((r) => r.id === edit.scan.id)
+    )
+      throw Error("Duplicate");
+    book.scan = edit.scan;
+    return;
+  }
+  if (!current || current.job !== edit.job) throw Error("Stale job");
+  if (edit.type === "discard") {
+    delete book.scan;
+    return;
+  }
+  if (edit.type === "retry") {
+    if (current.review) throw Error("Already reviewed");
+    book.scan = { ...current, job: edit.next };
+    return;
+  }
+  if (edit.type === "result" && current.review) throw Error("Already reviewed");
+  book.scan = { ...current, review: edit.review };
+}
+export function confirmScan(book: Book, op: Operation, job: string) {
+  if (
+    !book.scan?.review ||
+    book.scan.job !== job ||
+    op.id !== book.scan.id ||
+    op.base !== 0 ||
+    op.value.kind !== "purchase" ||
+    op.value.status !== "confirmed" ||
+    [...book.rows, ...book.queue, ...book.conflicts].some((r) => r.id === op.id)
+  )
+    throw Error("Unavailable");
+  delete book.scan;
+}

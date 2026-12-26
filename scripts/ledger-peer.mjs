@@ -27,6 +27,17 @@ if (process.argv[2] === "seed") {
 }
 const rows = await peer.call(`${root}/changes`);
 const total = monthly(rows, date.slice(0, 7));
-assert.equal(total, process.argv[2] === "seed" ? 1200 : 2000);
+if (process.argv[2] === "receipt") {
+  const saved = rows.filter((r) => r.value.receipt);
+  assert.equal(saved.length, 1);
+  const { receipt, lines, shop } = saved[0].value;
+  assert.equal(shop, "TestShop");
+  assert.equal(receipt.total, 600);
+  assert.deepEqual(
+    lines.map((l) => l.yen),
+    [380, 220],
+  );
+  console.log("Confirmed one corrected receipt: 380 + 220 = 600");
+} else assert.equal(total, process.argv[2] === "seed" ? 1200 : 2000);
 console.log("Server monthly total", total);
 await peer.call(`/v1/devices/${current}`, "DELETE");

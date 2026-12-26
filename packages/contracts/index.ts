@@ -17,8 +17,26 @@ const name = z
   .max(80)
   .regex(/^[^\p{Cc}\p{Cf}]+$/u);
 const quantity = z.int().min(1).max(9999);
+const yen = z.int().min(0).max(9999999);
+export const receiptLine = z.strictObject({
+  name,
+  quantity,
+  size: z.int().positive().max(999999),
+  unit: z.enum(["個", "ml", "g"]),
+  gross: yen,
+  discount: yen,
+  rate: z.enum(["8", "10", "?"]),
+  tax: z.enum(["内税", "外税", "?"]),
+});
 export const purchase = z.strictObject({
   kind: z.literal("purchase"),
+  receipt: z
+    .strictObject({
+      time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+      total: yen,
+      lines: z.array(receiptLine).min(1).max(50),
+    })
+    .optional(),
   date: z.iso.date(),
   shop: name,
   status: z.enum(["confirmed", "draft", "cancelled"]),
@@ -57,17 +75,6 @@ const permitted =
   /^(?:みどりマート|\d{4}[/.-]\d{1,2}[/.-]\d{1,2}(?: \d{2}:\d{2})?|(?:牛乳|ミルク|洗剤|たまご|食パン)(?:\d{1,4}(?:g|ml))?\d{1,2}個\d{1,5}円|(?:値引|合計)\d{1,6}円|(?:内税|外税)(?:8|10)%)$/u;
 export const masked = z.array(z.string().max(50).regex(permitted)).min(1).max(100);
 export const jobInput = z.strictObject({ job: z.uuid(), text: masked });
-const yen = z.int().min(0).max(9999999);
-export const receiptLine = z.strictObject({
-  name,
-  quantity,
-  size: z.int().positive().max(999999),
-  unit: z.enum(["個", "ml", "g"]),
-  gross: yen,
-  discount: yen,
-  rate: z.enum(["8", "10", "?"]),
-  tax: z.enum(["内税", "外税", "?"]),
-});
 export const candidate = z.strictObject({
   shop: z.string().max(80),
   date: z.string().max(10),
@@ -78,3 +85,13 @@ export const candidate = z.strictObject({
 });
 export type Candidate = z.infer<typeof candidate>;
 export type ReceiptLine = z.infer<typeof receiptLine>;
+
+export const scanSchema = z.strictObject({
+  id: z.uuid(),
+  job: z.uuid(),
+  raw: z.string().max(12000),
+  image: z.string().max(600000),
+  expires: z.int(),
+  review: candidate.optional(),
+});
+export type Scan = z.infer<typeof scanSchema>;

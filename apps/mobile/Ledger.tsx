@@ -1,3 +1,5 @@
+import { Receipt } from "./Receipt";
+import { tabs, icons } from "./tabs";
 import { operation, type Entry, type Row, type Operation, type Purchase } from "@kaimemo/contracts";
 import { amount, monthly, overlay, prices, productKey, tokyoMonth } from "@kaimemo/domain";
 import { randomUUID } from "expo-crypto";
@@ -83,6 +85,7 @@ export function Ledger({ family, name, start, close }: Props) {
   );
   const [draft, set] = useState(() => (start ? form() : undefined));
   const [month, select] = useState(() => tokyoMonth(new Date()));
+  const [cameraStart, camera] = useState(false);
   const [tab, go] = useState("ホーム");
   const [filter, search] = useState("");
   const [item, itemName] = useState("");
@@ -203,7 +206,7 @@ export function Ledger({ family, name, start, close }: Props) {
       { text: "実行", onPress: fn },
     ]);
   }
-  async function save(id: string, base: number, value: unknown, resolve?: string) {
+  async function save(id: string, base: number, value: unknown, resolve?: string, job?: string) {
     if (lock.current) return;
     const parsed = operation.safeParse({ op: randomUUID(), id, base, value });
     if (!parsed.success) {
@@ -232,7 +235,7 @@ export function Ledger({ family, name, start, close }: Props) {
     lock.current = true;
     saving(true);
     try {
-      await worker.submit(false, change, resolve);
+      await worker.submit(false, change, resolve, undefined, job);
       if (change.value.kind === "purchase") {
         select(change.value.date.slice(0, 7));
         set(undefined);
@@ -422,6 +425,20 @@ export function Ledger({ family, name, start, close }: Props) {
             ) : (
               book && (
                 <>
+                  {tab === "取込" && (
+                    <Receipt
+                      key={book.scan?.job ?? "empty"}
+                      family={family}
+                      rows={rows}
+                      scan={book.scan}
+                      cameraStart={cameraStart}
+                      manual={() => set(form())}
+                      top={() => scroll.current?.scrollTo({ y: 0 })}
+                      persist={(edit) => worker.submit(false, undefined, undefined, edit)}
+                      confirm={(id, value, job) => save(id, 0, value, undefined, job)}
+                      refresh={() => mutate()}
+                    />
+                  )}
                   {(tab === "ホーム" || tab === "家計簿") && (
                     <>
                       <View style={{ ...card, backgroundColor: "#1957BF" }}>
@@ -441,6 +458,18 @@ export function Ledger({ family, name, start, close }: Props) {
                           件 ・ 取消分は除外
                         </Text>
                       </View>
+                      {family && (
+                        <View style={rowStyle}>
+                          {action(book.scan ? "未確定のレシート" : "レシートを撮る", () => {
+                            camera(!book.scan);
+                            go("取込");
+                          })}
+                          {action("画像・取込", () => {
+                            camera(false);
+                            go("取込");
+                          })}
+                        </View>
+                      )}
                       {action("手入力で登録", () => set(form()), "main")}
                       <View style={rowStyle}>
                         {action("前月", () => changeMonth(-1))}
@@ -556,22 +585,36 @@ export function Ledger({ family, name, start, close }: Props) {
       </ScrollView>
       {!draft && !blocked && (
         <View style={{ flexDirection: "row", backgroundColor: card.backgroundColor }}>
-          {["ホーム", "家計簿", "取込", "履歴", "買い物"].map((label) => (
-            <Pressable
-              accessibilityRole="tab"
-              key={label}
-              style={{
-                flex: 1,
-                minHeight: 58,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: tab === label ? (dark ? "#233E69" : "#E1EEFF") : undefined,
-              }}
-              onPress={() => (label === "取込" ? set(form()) : go(label))}
-            >
-              <Text style={{ color: tab === label ? blue : ink, fontWeight: "bold" }}>{label}</Text>
-            </Pressable>
-          ))}
+          {tabs.map((label, index) => {
+            const Icon = icons[index];
+            const active = label === tab || (tab === "履歴" && label === "家計簿");
+            return (
+              <Pressable
+                accessibilityRole="tab"
+                key={label}
+                accessibilityLabel={label === "特売" ? "特売 準備中" : label}
+                disabled={label === "特売" || busy}
+                accessibilityState={{ disabled: label === "特売" || busy, selected: active }}
+                style={{
+                  opacity: label === "特売" ? 0.5 : 1,
+                  flex: 1,
+                  minHeight: 58,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: active ? (dark ? "#233E69" : "#E1EEFF") : undefined,
+                }}
+                onPress={() => {
+                  camera(false);
+                  go(label);
+                }}
+              >
+                <Icon size={22} color={active ? blue : ink} />
+                <Text style={{ color: active ? blue : ink, fontWeight: "bold", fontSize: 12 }}>
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
       )}
     </SafeAreaView>

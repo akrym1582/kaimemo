@@ -9,7 +9,8 @@ appId: jp.kaimemo.e2e
 - extendedWaitUntil:
     visible: "2,000 円"
     timeout: 20000
-- assertVisible: ".*StoreB.*"
+- scrollUntilVisible:
+    element: ".*StoreB.*"
 - takeScreenshot: refetched
 - tapOn: 買い物
 - assertVisible: "購入済み ・ Bread ×2"

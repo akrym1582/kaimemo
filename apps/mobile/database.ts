@@ -86,10 +86,11 @@ export async function saveRegistration(family: string, label: string) {
   }
 }
 
-import { snapshot, operation } from "@kaimemo/contracts";
+import { snapshot, operation, scanSchema } from "@kaimemo/contracts";
 import { z } from "zod";
 import type { Book } from "./outbox";
 const schema = z.object({
+  scan: scanSchema.optional(),
   awaiting: z.boolean().optional(),
   rows: snapshot,
   queue: z.array(operation),
