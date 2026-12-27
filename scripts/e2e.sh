@@ -108,6 +108,17 @@ if [[ $mode == local ]];then
  run_flow regular-home
  NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/revoke.mjs"
  run_flow regular-denied
+ # The separate HTTPS receiver saw a control from Android. Neither body nor headers may follow.
+ {
+   echo "control $(grep -cx control "$state/issuer.log" || true)"
+   echo "trap $(grep -cx trap "$state/issuer.log" || true)"
+   grep -Eo '(GET|POST) /network-check/(302|307) (302|307)' "$state/worker.log"
+ } > redirect-check.txt
+ grep -qx "control 1" redirect-check.txt
+ grep -qx "trap 0" redirect-check.txt
+ for method in GET POST; do
+   for code in 302 307; do grep -qx "$method /network-check/$code $code" redirect-check.txt; done
+ done
  for image in consent single last expired; do test -s "$image.png"; done
  exit 0
 fi

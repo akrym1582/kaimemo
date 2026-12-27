@@ -41,3 +41,9 @@
 - /v1/families/:id 以下の GET members・registration・changes、PUT registration、POST invite・leave・operations、DELETE members/:user・remove
 
 試用版専用の /enroll は通常版では使用しない。本人確認は Android Credential Manager と Google Play 開発者サービスが Google と通信する。アプリのトークン交換は Worker のみ。署名鍵一覧は Worker が Google から取得する。端末の OS 更新や証明書確認等はアプリの通信制御範囲外。端末から D1・DO・R2・Queues・AI に直接接続しない。HTTP、ユーザー CA、リダイレクト、外部 URL、見本履歴、遠隔素材、解析 SDK は使わない。手入力に限定しレシート・チラシ・AI は無効。今後も OCR は端末内で実行し、別承認後の AI は明示同意済みの最小限のマスク済み文字列を Worker 経由で扱う。既定では画像を送らない。将来の画像解析は別承認・利用者の明示選択と送信前確認が必要で、この版では利用できない。
+
+### 転送防止と Free プランの確認
+
+`local` APK は専用の合成試験用。実機用と同じ OkHttp 設定で HTTPS のみ、リダイレクトと自動再送なし、接続5秒・読み書き12秒・通話全体15秒を指定する。試験では許可された2ポート間で、転送先への直接の到達確認後、GET と POST で 302 と 307 を受ける。転送があれば別 origin の受信件数で失敗する。試験の DPoP ヘッダーと本文は固定文字列で、トークンは使わない。実機版の許可先は専用ホストの443だけ。SDK 内のデバッグ用参照文字列は通信実績を意味しない。
+
+[公式の Rate Limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) の free/paid 例はアプリ利用者の区分。契約中の Workers Free での利用可否は dry-run だけでは判定できない。管理者が対象アカウントの無料枠で利用可能と確認するまで閉鎖する。利用不可なら有料化せず、専用 SQLite DO による時間窓ごとの原子的な受付制限と上限・通信障害時の拒否を別途実装して審査する。制限を外して運用しない。

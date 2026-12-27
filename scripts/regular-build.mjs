@@ -121,6 +121,9 @@ try {
     for (const pin of Object.values(pins)) assert.ok(js.includes(pin));
     for (const forbidden of [
       "127.0.0.1:878",
+      "/network-check",
+      "/redirect-trap",
+      "fixture-only",
       "localhost:878",
       "/history",
       "api.openai.com",
@@ -175,6 +178,8 @@ try {
       "url.port == 443",
       "url.isHttps",
       "followRedirects(false)",
+      "callTimeout(15,",
+      "connectTimeout(5,",
       "followSslRedirects(false)",
     ])
       assert.ok(kotlin.includes(fragment));
