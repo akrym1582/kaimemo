@@ -1,8 +1,8 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { interpret, minimized } from "@kaimemo/domain";
-import { approvedCeilings } from "./luna";
-import { endpoint, invoke, model, requestFor, submission, validateInput } from "./luna-provider";
+import { approvedBinding, approvedProbe, charge } from "./luna-gateway";
+import { invoke, model, requestFor, submission, validateInput } from "./luna-provider";
 import { bounded } from "./budget";
 
 const text = minimized(
@@ -26,7 +26,10 @@ const image = submission.parse({
 const receipt = interpret(text);
 function response(result: unknown = receipt) {
   return {
-    model,
+    model: "gpt-6-luna",
+    service_tier: "default",
+    store: false,
+    tools: [],
     status: "completed",
     error: null,
     incomplete_details: null,
@@ -42,19 +45,24 @@ function response(result: unknown = receipt) {
   };
 }
 test("only the reviewed Responses endpoint and payload, no raw data or tools", async () => {
-  assert.equal(approvedCeilings(), null);
+  assert.equal(approvedProbe(), null);
   for (const s of [input, image]) {
     assert.ok(await validateInput(s));
     const got = await invoke(
       s,
-      async (url, options) => {
-        assert.equal(url, endpoint);
-        assert.equal(url, "https://api.openai.com/v1/responses");
-        assert.equal(options.redirect, "error");
-        assert.equal(options.method, "POST");
-        const b = JSON.parse(String(options.body));
+      async (id, b, options) => {
+        assert.equal(id, "openai/gpt-6-luna");
+        assert.deepEqual(options.gateway, {
+          id: "local-simulation",
+          skipCache: true,
+          collectLog: false,
+        });
+        assert.equal(options.returnRawResponse, true);
+        assert.ok(options.signal instanceof AbortSignal);
         assert.equal(b.store, false);
-        assert.equal(b.model, "gpt-6-luna");
+        assert.equal(b.service_tier, "default");
+        assert.equal("model" in b, false);
+        assert.equal("headers" in options, false);
         assert.equal(b.max_output_tokens, 4096);
         assert.equal(b.text.format.strict, true);
         assert.equal(b.text.format.schema.additionalProperties, false);
@@ -74,10 +82,10 @@ test("only the reviewed Responses endpoint and payload, no raw data or tools", a
             ],
           },
         ]);
-        assert.ok(!String(options.body).includes(s.job));
+        assert.ok(!JSON.stringify(b).includes(s.job));
         return Response.json(response());
       },
-      "simulation",
+      "local-simulation",
       1000,
     );
     assert.deepEqual(got.review, receipt);
@@ -113,6 +121,10 @@ test("rejects tool calls, mismatch, injection, failed and ambiguous usage with n
   const good = response();
   for (const body of [
     { ...good, model: "other" },
+    { ...good, store: true },
+    { ...good, store: undefined },
+    { ...good, service_tier: "priority" },
+    { ...good, tools: [{ type: "web_search" }] },
     { ...good, status: "incomplete" },
     { ...good, output: [] },
     { ...good, output: [{ type: "function_call" }] },
@@ -124,7 +136,7 @@ test("rejects tool calls, mismatch, injection, failed and ambiguous usage with n
     response({ ...receipt, tool: "fetch" }),
     response({ ...receipt, lines: [{ ...receipt.lines[0], discount: 999 }] }),
   ])
-    await assert.rejects(invoke(image, async () => Response.json(body), "simulation", 1000));
+    await assert.rejects(invoke(image, async () => Response.json(body), "local-simulation", 1000));
   for (const status of [302, 307, 400, 429, 500]) {
     let calls = 0;
     await assert.rejects(
@@ -134,15 +146,20 @@ test("rejects tool calls, mismatch, injection, failed and ambiguous usage with n
           calls++;
           return new Response(null, { status });
         },
-        "simulation",
+        "local-simulation",
         1000,
       ),
     );
     assert.equal(calls, 1);
   }
-  await assert.rejects(invoke(input, async () => Response.json(good), "simulation", 100));
+  await assert.rejects(invoke(input, async () => Response.json(good), "local-simulation", 100));
   await assert.rejects(
-    invoke(input, async () => Response.json({ padding: "x".repeat(66000) }), "simulation", 1000),
+    invoke(
+      input,
+      async () => Response.json({ padding: "x".repeat(66000) }),
+      "local-simulation",
+      1000,
+    ),
   );
   let aborted = false;
   await assert.rejects(
@@ -160,8 +177,181 @@ test("rejects tool calls, mismatch, injection, failed and ambiguous usage with n
   const mismatch = await invoke(
     input,
     async () => Response.json(response({ ...receipt, total: 1 })),
-    "simulation",
+    "local-simulation",
     1000,
   );
   assert.equal(mismatch.review.confidence, "低");
+});
+
+test("named binding, credit, privacy and single-probe approval fail closed", async () => {
+  const now = 1700000000;
+  const record = {
+    gateway: "kaimemo-luna-check",
+    model,
+    billing: "unified",
+    creditNanoUsd: 50000000,
+    verifiedAt: now - 1,
+    expires: now + 500,
+    byok: false,
+    autoTopUp: false,
+    logging: false,
+    cache: false,
+    retries: false,
+    fallbacks: false,
+    zdr: true,
+    text: 32000,
+    image: 64000,
+    textHash: "a".repeat(43),
+    imageHash: "b".repeat(43),
+  };
+  let calls = 0;
+  const ai = {
+    async run(id: string, request: unknown, options: unknown) {
+      calls++;
+      assert.equal(id, model);
+      assert.equal(this, ai);
+      assert.deepEqual(request, requestFor(input));
+      assert.deepEqual((options as { gateway: unknown }).gateway, {
+        id: record.gateway,
+        skipCache: true,
+        collectLog: false,
+      });
+      const good = response();
+      return Response.json({
+        ...good,
+        output: [{ type: "reasoning", summary: [] }, ...good.output],
+      });
+    },
+  } as unknown as Pick<Ai, "run">;
+  for (const key of Object.keys(record))
+    assert.equal(approvedBinding(ai, { ...record, [key]: undefined }, now), undefined);
+  for (const bad of [
+    { gateway: "default" },
+    { gateway: "https://invalid.example" },
+    { model: "dynamic/test" },
+    { creditNanoUsd: 49999999 },
+    { verifiedAt: now + 1 },
+    { expires: now + 15 },
+    { expires: now + 901 },
+    { billing: "byok" },
+    { byok: true },
+    { logging: true },
+    { cache: true },
+    { zdr: false },
+    { retries: true },
+    { fallbacks: true },
+    { autoTopUp: true },
+    { key: "forbidden" },
+    { image: 64001 },
+  ])
+    assert.equal(approvedBinding(ai, { ...record, ...bad }, now), undefined);
+  assert.equal(approvedBinding(undefined, record, now), undefined);
+  assert.equal(approvedBinding(ai, null, now), undefined);
+  assert.equal(calls, 0);
+  const p = approvedBinding(ai, record, now);
+  assert.ok(p);
+  assert.equal(charge(p.image, 4096), 19072000);
+  assert.ok(charge(p.text, 4096) + charge(p.image, 4096) < 50000000);
+  await assert.rejects(invoke(input, p.dispatch, "default", p.text));
+  assert.equal(calls, 0);
+  assert.deepEqual((await invoke(input, p.dispatch, p.gateway, p.text)).review, receipt);
+  assert.equal(calls, 1);
+  await assert.rejects(
+    invoke(
+      input,
+      async () => Response.json(response(), { headers: { "cf-aig-cache-status": "HIT" } }),
+      p.gateway,
+      p.text,
+    ),
+  );
+});
+
+import { env } from "cloudflare:workers";
+import { Hono } from "hono";
+import { digest, type Api, type Bindings } from "./identity";
+import { lunaRoutes } from "./luna";
+import { reject } from "./rejection";
+
+test("isolated D1 allows only the two pinned payloads once, even after an ambiguous result", async () => {
+  const DB = (env as Bindings).DB;
+  await DB.exec(
+    [
+      "CREATE TABLE users(id TEXT,disabled INTEGER);",
+      "CREATE TABLE sessions(id TEXT,device TEXT,revoked INTEGER,expires INTEGER);",
+      "CREATE TABLE devices(id TEXT,user_id TEXT,revoked INTEGER);",
+      "CREATE TABLE families(id TEXT,deleting INTEGER);",
+      "CREATE TABLE members(user_id TEXT,family TEXT);",
+      "INSERT INTO users VALUES('u',0);",
+      "INSERT INTO devices VALUES('d','u',0);",
+      "INSERT INTO sessions VALUES('s','d',0,unixepoch()+900);",
+      "INSERT INTO families VALUES('f',0);",
+      "INSERT INTO members VALUES('u','f');",
+      "CREATE TABLE luna_policy(id,expires,global_day,global_month,user_day,user_month,bytes_day,images_day);",
+      "INSERT INTO luna_policy VALUES(1,unixepoch()+900,50000000,50000000,50000000,50000000,500000,1);",
+      "CREATE TABLE luna_usage(job TEXT PRIMARY KEY,actor,family,device,mode,bytes,held,charged,state,created INTEGER DEFAULT(unixepoch()),input,output);",
+    ].join("\n"),
+  );
+  let calls = 0;
+  const now = Math.floor(Date.now() / 1000);
+  const ai = {
+    async run() {
+      calls++;
+      return calls === 1 ? new Response(null, { status: 429 }) : Response.json(response());
+    },
+  } as unknown as Pick<Ai, "run">;
+  const p = approvedBinding(ai, {
+    gateway: "kaimemo-luna-check",
+    model,
+    billing: "unified",
+    creditNanoUsd: 50000000,
+    verifiedAt: now,
+    expires: now + 600,
+    byok: false,
+    autoTopUp: false,
+    logging: false,
+    cache: false,
+    retries: false,
+    fallbacks: false,
+    zdr: true,
+    text: 32000,
+    image: 64000,
+    textHash: await digest(JSON.stringify(text)),
+    imageHash: await digest(JSON.stringify(png)),
+  });
+  assert.ok(p);
+  // Authentication is exercised through the signed Wrangler tests. Here isolate the reservation.
+  const app = new Hono<Api>()
+    .use("*", async (c, next) => {
+      c.set("principal", { sub: "u", sid: "s", device: "d" });
+      await next();
+    })
+    .route(
+      "/",
+      lunaRoutes(() => p),
+    )
+    .onError(reject);
+  const send = async (payload: unknown) =>
+    (
+      await app.request(
+        "/v1/families/f/luna",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+        { DB },
+      )
+    ).status;
+  assert.equal(await send({ ...input, text: ["合計100円"] }), 403);
+  assert.equal(calls, 0);
+  assert.equal(await send(input), 503);
+  assert.equal(await send({ ...input, job: crypto.randomUUID() }), 409);
+  const pair = await Promise.all([send(image), send({ ...image, job: crypto.randomUUID() })]);
+  assert.deepEqual(pair.sort(), [200, 409]);
+  assert.equal(calls, 2);
+  const rows = await DB.prepare("SELECT mode,state,held FROM luna_usage ORDER BY mode").all();
+  assert.deepEqual(rows.results, [
+    { mode: "image", state: "complete", held: 19072000 },
+    { mode: "text", state: "uncertain", held: 11072000 },
+  ]);
 });

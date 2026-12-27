@@ -1,22 +1,32 @@
 // Imported only by the loopback Worker. Exercise the same encoded Responses request.
 import { interpret } from "@kaimemo/domain";
-import { endpoint, model } from "./luna-provider";
+import { model } from "./luna-provider";
 import { lunaRoutes } from "./luna";
 export const localLuna = lunaRoutes((env) =>
-  env.LOCAL_TEST_JWK && env.GOOGLE_CLIENT_ID === "local-test" && env.AI_PROVIDER === "synthetic"
+  !env.AI &&
+  env.LOCAL_TEST_JWK &&
+  env.GOOGLE_CLIENT_ID === "local-test" &&
+  env.AI_PROVIDER === "synthetic"
     ? {
-        key: "simulation",
+        gateway: "local-simulation",
         text: 32000,
         image: 64000,
-        async dispatch(url, options) {
-          if (url !== endpoint || options.redirect !== "error") throw Error("unexpected endpoint");
-          const req = JSON.parse(String(options.body));
+        async dispatch(id, req, options) {
+          if (
+            id !== model ||
+            options.gateway.id !== "local-simulation" ||
+            options.gateway.collectLog !== false ||
+            !options.gateway.skipCache ||
+            req.store !== false ||
+            !req.text.format.strict
+          )
+            throw Error("unexpected gateway");
           const content = req.input[0].content[0];
           if (content.type === "input_text" && content.text === JSON.stringify(["合計999999円"]))
             return new Response(null, { status: 429 });
           const result = interpret(
             content.type === "input_text"
-              ? JSON.parse(content.text)
+              ? JSON.parse(content.text ?? "")
               : [
                   "みどりマート",
                   "2026/12/26 16:32",
@@ -29,7 +39,10 @@ export const localLuna = lunaRoutes((env) =>
                 ],
           );
           return Response.json({
-            model,
+            model: "gpt-6-luna",
+            store: false,
+            service_tier: "default",
+            tools: [],
             status: "completed",
             error: null,
             incomplete_details: null,

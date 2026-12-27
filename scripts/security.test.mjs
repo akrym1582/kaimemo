@@ -603,7 +603,7 @@ test("Luna • authenticated D1 reservation, replay, quota race and policy expir
       400,
     );
   assert.equal(query("SELECT count(*) n FROM luna_usage")[0].n, 0);
-  const hold = 32000 * 100 + 4096 * 500;
+  const hold = 32000 * 250 + 4096 * 750;
   query(`UPDATE luna_policy SET user_day=${hold - 1}`);
   await b.call(path, "POST", body, 409);
   query(`UPDATE luna_policy SET user_day=${hold},global_day=${hold}`);
@@ -616,7 +616,7 @@ test("Luna • authenticated D1 reservation, replay, quota race and policy expir
   assert.equal(winner.candidate.time, "15:32");
   const usage = query("SELECT * FROM luna_usage");
   assert.equal(usage.length, 1);
-  assert.equal(usage[0].charged, 150000);
+  assert.equal(usage[0].charged, 275000);
   assert.equal(usage[0].held, hold);
   assert.doesNotMatch(JSON.stringify(usage), /みどり|牛乳/);
   query("UPDATE luna_policy SET user_day=100000000,global_day=200000000");
