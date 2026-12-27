@@ -1,15 +1,24 @@
 appId: jp.kaimemo.manual
 ---
 - launchApp
+- assertVisible: 初めての方
 - assertVisible: 参加を申請する
+- takeScreenshot: entry-dark
 - tapOn: 参加を申請する
 - extendedWaitUntil:
     visible: 参加申請・承認待ち
     timeout: 18000
+- assertVisible: "照合期限 .*"
+- assertNotVisible: 参加を申請する
 - takeScreenshot: pending
+- scrollUntilVisible:
+    element: 架空アカウントでログイン
+- assertVisible: "承認されたら、申請時と同じアカウントでログインしてください。"
+- takeScreenshot: pending-action
 - tapOn: 架空アカウントでログイン
 - extendedWaitUntil:
-    visible: もう一度ログインしてください
+    visible: "ログインできませんでした。初めての方は「参加を申請する」から始めてください。承認後は申請時と同じアカウントを選んでください。"
     timeout: 18000
+- assertNotVisible: 参加申請・承認待ち
 - assertNotVisible: 家族を作成
 - takeScreenshot: before-grant

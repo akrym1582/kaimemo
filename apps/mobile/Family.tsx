@@ -69,7 +69,7 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
     const timer = setTimeout(() => setQR(""), 590000);
     return () => clearTimeout(timer);
   }, [qr]);
-  async function run(action: () => Promise<void>) {
+  async function run(action: () => Promise<void>, signingIn = false) {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
@@ -88,7 +88,11 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
         return;
       }
       if (error instanceof Reauthenticate) {
-        setMessage("もう一度ログインしてください");
+        setMessage(
+          manual && signingIn
+            ? "ログインできませんでした。初めての方は「参加を申請する」から始めてください。承認後は申請時と同じアカウントを選んでください。"
+            : "もう一度ログインしてください",
+        );
       } else if (error instanceof StorageUnavailable)
         setMessage("暗号化を確認できません。端末への保存を停止しました。");
       else setMessage("操作できません。接続と権限を確認し、再接続してください。");
@@ -98,15 +102,21 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
       scroll.current?.scrollTo({ y: 0 });
     }
   }
-  function button(label: string, action: () => Promise<void>, key = label) {
+  function button(
+    label: string,
+    action: () => Promise<void>,
+    key = label,
+    role?: "login" | "restore",
+  ) {
     const danger = /削除|除名|退出|失効/.test(label);
-    const secondary = /戻る|一覧/.test(label);
+    const secondary =
+      /戻る|一覧/.test(label) || (manual && (role === "restore" || (role === "login" && !review)));
     return (
       <Pressable
         key={key}
         disabled={busy}
         accessibilityRole="button"
-        onPress={() => run(action)}
+        onPress={() => run(action, role === "login")}
         style={{
           backgroundColor: danger ? "#FFE9E7" : secondary ? "#E1EEFF" : "#1957BF",
           alignSelf: danger ? "flex-start" : "stretch",
@@ -191,6 +201,7 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
     ]);
   }
   const root = `/families/${family?.id}`;
+  const hint = { color, fontSize: 16 };
   const title = { color, fontSize: 22, fontWeight: "bold" } as const;
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: dark ? "#0D1D33" : "#F5F8FE" }}>
@@ -199,11 +210,6 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
         <Text accessibilityRole="header" style={title}>
           {manual ? "かいメモ ・ 手入力" : "家族と端末"}
         </Text>
-        {manual && !me && (
-          <Text style={{ color, fontSize: 16 }}>
-            初めての方は管理者と一緒に参加申請をしてください。承認後にログインできます。
-          </Text>
-        )}
         <Text style={{ color }}>
           {mode === "preview" ? "家族試用・架空の記録のみ" : "ローカル試験用・合成データ限定"}
         </Text>
@@ -216,21 +222,6 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
         ) : null}
         {!me ? (
           <>
-            {button(
-              mode === "e2e" || mode === "manual"
-                ? "架空アカウントでログイン"
-                : "Google でログイン",
-              async () => {
-                setReview(undefined);
-                await login();
-                await reload();
-              },
-            )}
-            {button("保存した端末で再接続", async () => {
-              setReview(undefined);
-              await restore();
-              await reload();
-            })}
             {manual &&
               (review ? (
                 <View style={{ gap: 10 }}>
@@ -238,19 +229,34 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
                     参加申請・承認待ち
                   </Text>
                   <Text style={{ color }}>
-                    管理者にこの画面を見せ、照合番号をすべて確認してください。承認後、同じアカウントでログインしてください。
+                    管理者にこの画面を見せ、照合番号をすべて確認してください。
                   </Text>
-                  <Text style={{ color, fontFamily: "monospace", fontSize: 19 }}>
+                  <Text
+                    style={{
+                      color,
+                      fontFamily: "monospace",
+                      fontSize: 18,
+                      backgroundColor: dark ? "#18345A" : "#E1EEFF",
+                      padding: 12,
+                      borderRadius: 10,
+                    }}
+                  >
                     {review.receipt.match(/.{4}/g)?.join(" ")}
                   </Text>
                   <Text style={{ color }}>
-                    期限 {new Date(review.expires * 1000).toLocaleTimeString("ja-JP")} まで
+                    照合期限 {new Date(review.expires * 1000).toLocaleTimeString("ja-JP")}
+                  </Text>
+                  <Text style={hint}>
+                    承認されたら、申請時と同じアカウントでログインしてください。
                   </Text>
                 </View>
               ) : (
                 <>
-                  <Text style={{ color }}>
-                    管理者の受付中にアカウントを選ぶと、本人確認のため識別子を照合し、申請情報を一時保管します。
+                  <Text accessibilityRole="header" style={title}>
+                    初めての方
+                  </Text>
+                  <Text style={hint}>
+                    管理者の受付中に申請してください。本人確認のためアカウントの識別子を照合し、申請情報を一時保管します。
                   </Text>
                   {button("参加を申請する", async () => {
                     try {
@@ -262,6 +268,32 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
                   })}
                 </>
               ))}
+            {manual && !review && (
+              <Text style={hint}>承認済みの方は、申請時と同じアカウントを選んでください。</Text>
+            )}
+            {button(
+              mode === "e2e" || mode === "manual"
+                ? "架空アカウントでログイン"
+                : "Google でログイン",
+              async () => {
+                setReview(undefined);
+                await login();
+                await reload();
+              },
+              undefined,
+              "login",
+            )}
+            {manual && !review && <Text style={hint}>この端末でログイン済みの方</Text>}
+            {button(
+              "保存した端末で再接続",
+              async () => {
+                setReview(undefined);
+                await restore();
+                await reload();
+              },
+              undefined,
+              "restore",
+            )}
           </>
         ) : !family ? (
           <>
