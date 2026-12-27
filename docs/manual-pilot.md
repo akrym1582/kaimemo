@@ -26,25 +26,25 @@ node scripts/check-pilot.mjs
 WRANGLER_SEND_METRICS=false pnpm test:pilot
 ```
 
-最初の検査は公開コードの `approvedPilot() === null` と公開テンプレートの全項目を照合する。DB ID はゼロ、`workers_dev` と `preview_urls` は false。ルート、秘密値、OAuth 設定、R2、Queues、AI など追加の設定があれば停止する。2行目は同じ検査後に Wrangler の dry-run を行う。表示は `DB (kaimemo-preview-db)`、`FAMILY_DB (FamilyStore)`、`PILOT_ONLY ("1")` だけで、最後に `--dry-run: exiting now.` を確認する。バンドルサイズの表示は配備成功を意味しない。実際のアカウント、権限、料金、既存の公開経路は検査できない。
+最初の検査は公開コードの `approvedPilot() === null` と公開テンプレートの全項目を照合する。DB ID はゼロ、`workers_dev` と `preview_urls` は false。ルート、秘密値、OAuth 設定、R2、Queues、AI など追加の設定があれば停止する。2行目は同じ検査後に Wrangler の dry-run を行う。表示は `DB (kaimemo)`、`FAMILY_DB (FamilyStore)`、`PILOT_ONLY ("1")` だけで、最後に `--dry-run: exiting now.` を確認する。バンドルサイズの表示は配備成功を意味しない。実際のアカウント、権限、料金、既存の公開経路は検査できない。
 
 ### 非公開の初期構築（所有者が作成と費用条件を承認した後だけ）
 
-1. 所有者が対象アカウント、保存地域、費用の上限と停止担当を決める。アカウントの workers.dev サブドメインは所有者が管理する。ここでは試験用 URL を有効にしない。管理者は同名の既存リソースがあれば作業を止める。
-2. 管理者が Cloudflare の D1 で空のデータベース `kaimemo-preview-db` を作成する。Worker 名は `kaimemo-preview`。管理者専用の非公開作業コピーで `apps/api/wrangler.pilot.jsonc` のゼロの ID だけを新しい D1 の ID に変更する。名前と ID の両方を管理画面と照合する。変更したファイルはコミットしない。公開テンプレート用の検査はこのコピーでは意図的に失敗する。
-3. 管理者は非公開コピーの `apps/api` で `pnpm exec wrangler d1 migrations apply DB --config wrangler.pilot.jsonc --remote` の対象を確認して適用する。既存 DB に対して実行しない。0001～0006 の適用後に対象 D1 のコンソールで次の読み取りを実行し、5列すべてが 0 であることを確認する。エラーや既存行があれば削除せず中止する。
+1. 所有者が対象アカウント、保存地域、費用の上限と停止担当を決める。アカウントの workers.dev サブドメインは所有者が管理する。ここでは試験用 URL を有効にしない。管理者は所有者が用意した Worker と D1 がどちらも `kaimemo` であることを確認する。同名でも別のアカウントや用途なら中止する。再作成しない。
+2. D1 のコンソールで `SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%';` を実行し、利用者のテーブルや移行履歴がないことを確認する。Worker の既存コード、バインディング、公開経路も確認し、使用中や用途不明なら変更しない。管理者専用の非公開作業コピーで `apps/api/wrangler.pilot.jsonc` のゼロの ID だけを確認した D1 の ID に変更する。名前と ID の両方を管理画面と照合する。変更したファイルはコミットしない。公開テンプレート用の検査はこのコピーでは意図的に失敗する。
+3. 管理者は非公開コピーの `apps/api` で `pnpm exec wrangler d1 migrations apply DB --config wrangler.pilot.jsonc --remote` の対象を確認して適用する。所有者が初期化を承認した空の専用 DB に限る。0001～0006 の適用後に対象 D1 のコンソールで次の読み取りを実行し、5列すべてが 0 であることを確認する。エラーや既存行があれば削除せず中止する。
 
    ```sql
    SELECT (SELECT count(*) FROM pilot) AS grants, (SELECT count(*) FROM enrollment) AS pending, (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM devices) AS devices, (SELECT count(*) FROM sessions) AS sessions;
    ```
 
-4. 閉じた Worker の初回配置も承認範囲内の場合だけ、同じディレクトリで `pnpm exec wrangler deploy --config wrangler.pilot.jsonc` を管理者が手動実行する。初回の移行タグ `v1` の `new_sqlite_classes` で SQLite 版の Durable Object（DO）`FamilyStore` が登録される。家族別の実体は利用時に作られる。D1 に家族ごとの DB を手作業で作る必要はない。
+4. 所有者が既存 Worker のコード置換と非公開化を明示承認し、復旧用のバージョンを控えた場合だけ、同じディレクトリで `pnpm exec wrangler deploy --config wrangler.pilot.jsonc` を管理者が手動実行する。初回の移行タグ `v1` の `new_sqlite_classes` で SQLite 版の Durable Object（DO）`FamilyStore` が登録される。家族別の実体は利用時に作られる。D1 に家族ごとの DB を手作業で作る必要はない。
 5. Workers & Pages で対象 Worker のバインディングを開き、`DB` の名前・ID と `FAMILY_DB → FamilyStore` を再確認する。DO のクラスと SQLite の移行記録も照合する。ドメインとルートで workers.dev・プレビュー URL が無効、独自ドメインとルートが空であることを確認する。秘密情報・参加者を登録せず、ここで停止する。
 
 ## 接続試験を別途承認した後だけ行う作業
 
 1. 本人と管理者が試験期間、参加者、OAuth 同意、保存期限、削除、費用上限と停止条件を承認。署名担当が安定鍵を別保管し、Google 管理者が専用 Android/Web クライアントを設定。専用署名の実機検証で Web aud と Android azp を確認するまで開通しない。欠落時に検査を緩めない。
-2. 承認済みの公開値を独立して保護し、[3ファイルの照合](family-preview.md)を実施。非公開ビルド専用の packages/contracts/approval.ts の approvedPilot() に同じ6項目だけを設定して双方を同一ソースから再ビルドする。公開版は null 固定で環境変数だけでは開かない。テスト証明書やローカル発行者を混ぜない。
+2. 接続先は `https://kaimemo.<所有者のサブドメイン>.workers.dev` の形式に限る。実際のホスト名と Google の ID は公開リポジトリに書かず、承認済みの完全な URL と両クライアント ID を独立して保護し、[3ファイルの照合](family-preview.md)を実施。非公開ビルド専用の packages/contracts/approval.ts の approvedPilot() に同じ6項目だけを設定して双方を同一ソースから再ビルドする。公開版は null 固定で環境変数だけでは開かない。テスト証明書やローカル発行者を混ぜない。
 3. 管理者は上記の非公開構成を再確認し、PILOT_ONLY=1 を保持し GOOGLE_CLIENT_ID と GOOGLE_ANDROID_CLIENT_ID を設定。ACCESS_KEY は独立した高エントロピーの Worker Secret。R2、Queues、AI、ローカル試験変数は禁止。D1 の移行先と DO 初回移行を照合する。0005 は既存セッションを失効する。テンプレートは workers_dev と preview_urls を無効化している。対象ホストを照合し、アクセス制限と停止手順を確認後に限り担当者が試験ホストを有効化する。配備ジョブは用意していない。
 4. 保護されたビルド担当は信頼済み SHA の全試験を確認。署名鍵を渡さず公開設定だけで `bash scripts/build.sh preview`。未署名 ARM64 APK の manifest、証明書混入、バンドル、SHA-256 を独立に確認する。署名担当が別の承認付き隔離環境で検証済みの `bash scripts/preview-sign.sh unsigned.apk signed.apk` を使用。必要変数は[署名手順](family-preview.md)を参照。署名鍵を PR やビルドに渡さない。署名後に apksigner と SHA-256 を照合。公開配布しない。
 5. 下記登録後、2台でログイン、招待、手入力、再接続、失効と復旧を再試験。初回は架空の購入だけ。停止は Worker の経路無効化、参加許可削除、端末登録と家族データの消去まで確認する。

@@ -35,7 +35,7 @@ Google の署名と issuer を検証し、2通りの正規表記を https://acco
 |---|---|
 | 公開設定 | PREVIEW_APPLICATION_ID、PREVIEW_ORIGIN、PREVIEW_ANDROID_CLIENT、PREVIEW_WEB_CLIENT、PREVIEW_CERT_SHA1、PREVIEW_CERT_SHA256。指紋は大文字の連続16進数。apksigner verify --print-certs の実測値と照合し、署名違いで停止する。 |
 | 認証 | Web クライアントを Android の serverClientId と Worker の GOOGLE_CLIENT_ID に指定。Android クライアントはパッケージと署名に対応。Google 公開鍵、iss、aud、nonce、有効期限、端末の鍵束縛を検証。API、DPoP htu、JWT の origin を単一の本人確認済み HTTPS ホストに固定する。ローカル CA、LOCAL_TEST_JWK、AI_*、合成履歴ルートを除去。 |
-| Cloudflare | kaimemo-preview 専用 Worker。DB → kaimemo-preview-db、FAMILY_DB → FamilyStore。画像段階のみ MASKED → kaimemo-preview-masked、TASKS → kaimemo-preview-jobs と失敗用 kaimemo-preview-dlq。公開 R2・任意 URL は無効。ACCESS_KEY と将来の AI 鍵は Worker Secret にのみ保存。 |
+| Cloudflare | 専用 Worker と D1 は同名の kaimemo。DB → kaimemo、FAMILY_DB → FamilyStore。画像段階のみ MASKED → kaimemo-preview-masked、TASKS → kaimemo-preview-jobs と失敗用 kaimemo-preview-dlq。公開 R2・任意 URL は無効。ACCESS_KEY と将来の AI 鍵は Worker Secret にのみ保存。 |
 
 `node scripts/check-preview.mjs approved.json mobile.json worker.json` は別管理の承認記録（package、origin、android、web、sha1、sha256）、公開設定（上記6変数と EXPO_PUBLIC_MODE=preview）、Worker の公開値（origin、GOOGLE_CLIENT_ID、GOOGLE_ANDROID_CLIENT_ID）を厳密に照合。承認記録の真正性確認と保護は運用側の責任。実ホストへの切替には非公開の承認記録が必要。公開コードの approvedPilot() は常に null。
 

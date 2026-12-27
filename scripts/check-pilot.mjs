@@ -5,13 +5,13 @@ import { approvedPilot } from "../packages/contracts/approval.ts";
 // Allow only the checked-in, closed template. Never print unexpected values.
 const path = new URL("../apps/api/wrangler.pilot.jsonc", import.meta.url);
 const expected = {
-  name: "kaimemo-preview",
+  name: "kaimemo",
   main: "pilot.ts",
   compatibility_date: "2026-08-22",
   d1_databases: [
     {
       binding: "DB",
-      database_name: "kaimemo-preview-db",
+      database_name: "kaimemo",
       database_id: "00000000-0000-0000-0000-000000000000",
     },
   ],
