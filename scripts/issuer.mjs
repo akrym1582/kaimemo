@@ -16,6 +16,10 @@ writeFileSync(
 createServer(
   { key: readFileSync(".tls/server.key"), cert: readFileSync(".tls/server.crt") },
   async (req, res) => {
+    // The second Android credential request can land at the idle cutoff over adb reverse.
+    // End each fixture connection explicitly. Never retry a login or a nonce here.
+    res.setHeader("Connection", "close");
+    res.on("finish", () => console.log("fixture status", res.statusCode));
     try {
       let body = "";
       for await (const part of req) body += part;

@@ -9,7 +9,12 @@ const root = `/v1/families/${families[0].id}`;
 const date = new Date(Date.now() + 32400000).toISOString().slice(0, 10);
 if (process.argv[2] === "seed") {
   const member = await device();
-  await member.login("A");
+  await member.login(
+    "A",
+    undefined,
+    200,
+    process.env.MANUAL_TEST === "yes" ? undefined : "register-v1",
+  );
   await member.call("/v1/accept", "POST", await peer.call(`${root}/invite`, "POST"));
   const change = {
     id: crypto.randomUUID(),

@@ -14,9 +14,10 @@ cleanup(){
    adb logcat -d -s ReactNativeJS:E AndroidRuntime:E > "$out/logcat.txt"
    adb exec-out screencap -p > "$out/failure.png"
  fi
- if [[ $mode == manual && -f ${state:-}/worker.log ]]; then
+ if [[ -n ${state:-} && -f $state/worker.log ]]; then
    # Only fixed synthetic routes and status codes, even on a failed UI assertion.
-   grep -Eo 'POST /(auth/(challenge|google)|enroll/(challenge|request)) [0-9]{3}' "$state/worker.log" > "$out/auth-status.txt"
+   grep -Ex 'fixture status (200|400)' "$state/issuer.log" > "$out/fixture-status.txt"
+   grep -Eo 'POST /(auth/(challenge|google|refresh)|v1/logout|enroll/(challenge|request)) [0-9]{3}' "$state/worker.log" > "$out/auth-status.txt"
  fi
  if [[ -n ${worker:-} ]]; then kill -CONT -- -"$worker" || true; kill -- -"$worker"; fi
  if [[ -n ${issuer:-} ]]; then kill "$issuer"; adb reverse --remove tcp:8788; fi
@@ -37,6 +38,7 @@ adb shell wm size > "$out/device.txt"
 adb shell wm density >> "$out/device.txt"
 sleep 5
 if [[ $mode == manual ]];then export MANUAL_TEST=yes;fi
+if [[ $mode == e2e ]]; then export REGULAR_TEST=yes; fi
 if [[ $mode == e2e || $mode == manual ]]; then
  # Verify the device settings after the preceding demo on PR runs.
  test "$(adb shell settings get system font_scale)" = 1.0
@@ -170,6 +172,7 @@ if [[ $mode == e2e ]]; then
  adb shell cmd uimode night no
  sleep 3
  run_flow device
+ for image in consent automatic signed-out reopened; do test -s "$image.png"; done
  adb shell pkill -INT screenrecord || true
  sleep 2
  adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
@@ -180,6 +183,8 @@ if [[ $mode == e2e ]]; then
  run_flow cold-offline
  test -s cold-offline.png
  adb reverse tcp:8787 tcp:8787
+ run_flow return-online
+ test -s return-online.png
  run_flow resume
  NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" check >> ledger.txt
  # Only the stopped, disposable e2e app. Preserve its Keystore session.

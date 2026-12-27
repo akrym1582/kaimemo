@@ -6,10 +6,26 @@ appId: ${APP_ID}
       true: ${APP_ID == 'jp.kaimemo.e2e'}
     commands:
       - tapOn: 家族を選ぶ・再接続
-- tapOn: 保存した端末で再接続
-- extendedWaitUntil:
-    visible: 操作できません。接続と権限を確認し、再接続してください。
-    timeout: 22000
+- runFlow:
+    when:
+      true: ${APP_ID == 'jp.kaimemo.manual'}
+    commands:
+      - tapOn: 保存した端末で再接続
+      - extendedWaitUntil:
+          visible: 操作できません。接続と権限を確認し、再接続してください。
+          timeout: 22000
+- runFlow:
+    when:
+      true: ${APP_ID == 'jp.kaimemo.e2e'}
+    commands:
+      - extendedWaitUntil:
+          visible: 端末を確認できません。接続後に再接続してください。未送信の記録は端末に残ります。
+          timeout: 22000
+      - assertVisible: 保存した端末で再接続
 - assertNotVisible: ".*StoreB.*"
 - takeScreenshot: cold-offline
-- stopApp
+- runFlow:
+    when:
+      true: ${APP_ID == 'jp.kaimemo.manual'}
+    commands:
+      - stopApp

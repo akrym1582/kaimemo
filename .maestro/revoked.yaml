@@ -7,7 +7,11 @@ appId: ${APP_ID}
     commands:
       - tapOn: 家計簿
       - tapOn: 家族と端末
-- tapOn: 保存した端末で再接続
+- runFlow:
+    when:
+      true: ${APP_ID == 'jp.kaimemo.manual'}
+    commands:
+      - tapOn: 保存した端末で再接続
 - extendedWaitUntil:
     visible: もう一度ログインしてください
     timeout: 15000

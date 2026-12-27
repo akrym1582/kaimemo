@@ -38,6 +38,7 @@ const count = () =>
 test("manual pilot: absent grants and a valid third identity persist no users/devices/sessions", async () => {
   const [a, b, c] = await Promise.all([device(), device(), device()]);
   await a.login("A", undefined, 401);
+  await a.login("A", undefined, 401, "register-v1");
   assert.deepEqual(count(), [{ users: 0, devices: 0, sessions: 0 }]);
   const challenge = "/enroll/challenge",
     request = "/enroll/request";

@@ -1,3 +1,4 @@
+import { startSession } from "./startup";
 import { useShare } from "./share";
 import { Ledger } from "./Ledger";
 import { mode } from "./mode";
@@ -21,6 +22,7 @@ import {
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import useSWR from "swr";
 
+if (mode === "e2e") startSession();
 const demo = mode === "demo";
 const tabAtom = atom(0);
 const milkKey = "sample.milk";

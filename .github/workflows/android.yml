@@ -38,6 +38,7 @@ jobs:
           pnpm test | tee evidence/tests.txt
           pnpm test:security | tee evidence/security.txt
           pnpm test:manual | tee evidence/manual.txt
+          bash scripts/regular.sh | tee evidence/regular.txt
           pnpm test:pilot
           pnpm test:embed | tee evidence/embed.txt
       - uses: actions/setup-java@v5

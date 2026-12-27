@@ -14,6 +14,7 @@ import {
 import QRCode from "react-native-qrcode-svg";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { purgeExcept, StorageUnavailable, saveRegistration } from "./database";
+import { enterSession } from "./startup";
 import { manualOnly, mode } from "./mode";
 import { api, Denied, forget, login, requestAdmission, Reauthenticate, restore } from "./session";
 
@@ -42,11 +43,14 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
   const [qr, setQR] = useState("");
   const [scan, setScan] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
-  const [busy, setBusy] = useState(false);
+  const regular = mode === "e2e";
+  const [busy, setBusy] = useState(regular);
+  const [consenting, setConsenting] = useState(false);
   const lock = useRef(false);
   const cameraLock = useRef(false);
   const scroll = useRef<ScrollView>(null);
   const reset = useCallback(() => {
+    setConsenting(false);
     setQR("");
     setCode("");
     setReview(undefined);
@@ -150,6 +154,45 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
     const next: Me = await api("/me");
     await purgeExcept(next.families.filter((f) => !f.deleting).map((f) => f.id));
     setMe(next);
+  }
+  const [startup] = useState(() => async () => {
+    if (!regular) return;
+    await run(async () => {
+      const status = await enterSession();
+      if (status === "expired") throw new Reauthenticate();
+      if (status === "storage") throw new StorageUnavailable();
+      if (status === "unavailable") {
+        setMessage(
+          "端末を確認できません。接続後に再接続してください。未送信の記録は端末に残ります。",
+        );
+        return;
+      }
+      if (status === "ready") await reload();
+    });
+  });
+  useEffect(() => {
+    void startup();
+  }, [startup]);
+
+  async function signOut() {
+    let confirmed = false;
+    try {
+      await api("/logout", "POST");
+      confirmed = true;
+    } catch {
+      // A missing key or a network error cannot confirm server revocation.
+    }
+    reset();
+    try {
+      await forget();
+    } finally {
+      await purgeExcept();
+    }
+    setMessage(
+      confirmed
+        ? "ログアウトしました"
+        : "端末からログアウトしました。サーバー側の終了は未確認です。別の端末から失効してください。",
+    );
   }
   async function select(f: Family) {
     try {
@@ -271,31 +314,55 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
             {manual && !review && (
               <Text style={hint}>承認済みの方は、申請時と同じアカウントを選んでください。</Text>
             )}
-            {button(
-              mode === "manual"
-                ? "試験用ログイン"
-                : mode === "e2e"
-                  ? "架空アカウントでログイン"
-                  : "Google でログイン",
-              async () => {
-                setReview(undefined);
-                await login();
-                await reload();
-              },
-              undefined,
-              "login",
+            {regular ? (
+              consenting ? (
+                <>
+                  <Text accessibilityRole="header" style={title}>
+                    アカウントの利用
+                  </Text>
+                  <Text style={hint}>
+                    Google
+                    の識別子を照合し、初回はアカウントと端末を登録します。次回からこの端末で自動ログインします。既存の家族への参加には招待が必要です。
+                  </Text>
+                  {button(
+                    "同意して続ける",
+                    async () => {
+                      setConsenting(false);
+                      await login("register-v1");
+                      await reload();
+                    },
+                    undefined,
+                    "login",
+                  )}
+                  {button("同意せず戻る", async () => setConsenting(false))}
+                </>
+              ) : (
+                button("架空アカウントでログイン", async () => setConsenting(true))
+              )
+            ) : (
+              button(
+                mode === "manual" ? "試験用ログイン" : "Google でログイン",
+                async () => {
+                  setReview(undefined);
+                  await login();
+                  await reload();
+                },
+                undefined,
+                "login",
+              )
             )}
             {manual && !review && <Text style={hint}>この端末でログイン済みの方</Text>}
-            {button(
-              "保存した端末で再接続",
-              async () => {
-                setReview(undefined);
-                await restore();
-                await reload();
-              },
-              undefined,
-              "restore",
-            )}
+            {!consenting &&
+              button(
+                "保存した端末で再接続",
+                async () => {
+                  setReview(undefined);
+                  await restore();
+                  await reload();
+                },
+                undefined,
+                "restore",
+              )}
           </>
         ) : !family ? (
           <>
@@ -357,6 +424,21 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
               />
             )}
             <Text style={title}>ログイン端末</Text>
+            {regular &&
+              button("ログアウト", async () => {
+                Alert.alert(
+                  "ログアウトしますか？",
+                  "この端末の家族の記録と未送信の変更を消去します。共有済みの記録は残ります。",
+                  [
+                    { text: "取消", style: "cancel" },
+                    {
+                      text: "消去してログアウト",
+                      style: "destructive",
+                      onPress: () => run(signOut),
+                    },
+                  ],
+                );
+              })}
             {me.devices.map((d) =>
               d.id === me.device ? (
                 <Text key={d.id} style={{ color }}>

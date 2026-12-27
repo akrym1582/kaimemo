@@ -74,12 +74,15 @@ async function persist(result: unknown) {
   await vault.setItemAsync(keyName, refresh, { requireAuthentication: false });
   active = tokens;
 }
-export async function login() {
+export async function saved() {
+  return !!(await vault.getItemAsync(keyName));
+}
+export async function login(consent?: "register-v1") {
   await forget();
   await native.key(true);
   const { nonce } = await request("/auth/challenge", "POST");
   const idToken = await obtain(native, nonce);
-  await persist(await request("/auth/google", "POST", { idToken }));
+  await persist(await request("/auth/google", "POST", { idToken, consent }));
 }
 async function renew() {
   const refresh = await vault.getItemAsync(keyName);
