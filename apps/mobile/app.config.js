@@ -5,6 +5,14 @@ const path = require("node:path");
 function demoEntry(config) {
   return withAndroidManifest(config, (cfg) => {
     const app = cfg.modResults.manifest.application[0];
+    if (process.env.EXPO_PUBLIC_MODE === "offline") {
+      // Expo Camera declares an optional Play Services barcode UI download.
+      // The trial only needs its camera and the bundled Japanese OCR model.
+      app["meta-data"] ??= [];
+      app["meta-data"].push({
+        $: { "android:name": "com.google.mlkit.vision.DEPENDENCIES", "tools:node": "remove" },
+      });
+    }
     const main = app.activity.find((a) => a.$["android:name"] === ".MainActivity");
     main["intent-filter"] = main["intent-filter"].filter((filter) =>
       filter.action.some((a) => a.$["android:name"] === "android.intent.action.MAIN"),

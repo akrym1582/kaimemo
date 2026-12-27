@@ -45,7 +45,7 @@ export function Photo({
   const [zoom, enlarge] = useState(false);
   const [error, warn] = useState("");
   const [shape, size] = useState(1);
-  const uri = "data:image/jpeg;base64," + original;
+  const uri = `data:image/jpeg;base64,${original}`;
   useEffect(() => {
     let live = true;
     Image.getSize(
@@ -63,7 +63,7 @@ export function Photo({
         .then((png) => {
           if (live)
             Image.getSize(
-              "data:image/png;base64," + png,
+              `data:image/png;base64,${png}`,
               (w, h) => {
                 if (live) {
                   size(w / h);
@@ -128,7 +128,7 @@ export function Photo({
   const px = zoom ? Math.max(width * 2, 800 * shape) : width - 46;
   const pic = (
     <Image
-      source={{ uri: "data:image/png;base64," + preview }}
+      source={{ uri: `data:image/png;base64,${preview}` }}
       resizeMode="contain"
       accessibilityLabel="確認用 PNG"
       style={{ alignSelf: "center", width: px, height: zoom ? px / shape : 310 }}

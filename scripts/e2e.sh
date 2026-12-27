@@ -92,6 +92,9 @@ if [[ $mode == offline ]];then
  run_flow photo-preview
  node "$project/scripts/photo-check.mjs" verify > pixels.txt
  run_flow photo-save
+ # Remove this test fixture from the disposable emulator before connected picker tests.
+ adb shell rm -f /sdcard/Download/Vision.png
+ adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/Vision.png
  test "$(adb shell settings get global airplane_mode_on)" = 1
  adb exec-out "head -c 16 /data/data/$app/files/SQLite/sample.db" | node -e '
  const b=require("node:fs").readFileSync(0)
