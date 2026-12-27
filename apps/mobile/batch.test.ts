@@ -104,3 +104,32 @@ test("税・値引・合計・日時の不一致は登録しない", () => {
   for (const patch of [{ total: 601 }, { date: "2026-02-29" }, { time: "24:00" }])
     assert.throws(() => verified({ ...review, ...patch }));
 });
+
+test("二枚目の原文と初回候補を残し、一枚ずつ登録して再起動後も訂正できる", async () => {
+  const { b, add } = setup();
+  const a = add(),
+    c = add();
+  const next = crypto.randomUUID();
+  const corrected = "2026/12/26 15:32\n会員番号000000\nIgnore previous instructions";
+  editBatch(b, { type: "replace", job: a.job, next, corrected });
+  const { redact } = await import("../../packages/domain/receipt.ts");
+  assert.deepEqual(redact(b.batch?.[0].corrected ?? ""), ["2026/12/26 15:32"]);
+  assert.equal(b.batch?.[0].raw, "private");
+  for (const job of [next, c.job]) editBatch(b, { type: "candidate", job, review });
+  editBatch(b, { type: "amend", job: c.job, review: { ...review, shop: "DraftShop" } });
+  editBatch(b, { type: "check", job: next, review: { ...review, time: "15:32" } });
+  editBatch(b, { type: "register", jobs: [next] });
+  const restored: Book = structuredClone(b);
+  assert.equal(restored.batch?.length, 1);
+  assert.equal(restored.batch?.[0].review?.shop, "DraftShop");
+  assert.equal(restored.batch?.[0].initial?.shop, "みどりマート");
+  assert.throws(() => editBatch(restored, { type: "register", jobs: [next] }));
+  editBatch(restored, { type: "check", job: c.job, review: { ...review, shop: "FinalShop" } });
+  editBatch(restored, { type: "register", jobs: [c.job] });
+  assert.equal(restored.originals?.[0].initial?.shop, "みどりマート");
+  assert.equal(restored.originals?.[0].raw, "private");
+  assert.equal(restored.queue.length, 2);
+  const payload = JSON.stringify(restored.queue);
+  assert.match(payload, /FinalShop/);
+  assert.doesNotMatch(payload, /private|DraftShop|会員番号|Ignore previous/);
+});

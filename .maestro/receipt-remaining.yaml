@@ -1,0 +1,63 @@
+appId: jp.kaimemo.e2e
+---
+- launchApp
+- tapOn: 家族を選ぶ・再接続
+- tapOn: わが家を開く
+- tapOn: 家族の家計簿を開く
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 20000
+- tapOn: 未確定のレシート
+- assertVisible: "レシート一覧 ・ 1枚"
+- assertVisible: ".*DraftShop.*"
+- takeScreenshot: split-restored
+- tapOn:
+    id: review-0
+- assertVisible: DraftShop
+- tapOn:
+    id: shop-ai
+- eraseText: 24
+- inputText: FinalShop
+- hideKeyboard
+- assertVisible: FinalShop
+- takeScreenshot: split-candidate-edit
+# ML Kit can omit the discount. Never accept 620 or change the printed total.
+- extendedWaitUntil:
+    visible: "合計一致.*600円|要確認 ・ 合計不一致.*620円"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "要確認 ・ 合計不一致.*620円"
+    commands:
+      - takeScreenshot: split-discrepancy
+      - scrollUntilVisible:
+          element:
+            id: discount0
+      - tapOn:
+          id: discount0
+      - eraseText: 6
+      - inputText: "20"
+      - hideKeyboard
+      - scrollUntilVisible:
+          direction: UP
+          element: "合計一致.*600円"
+      - takeScreenshot: split-corrected
+- assertVisible: "合計一致.*600円"
+- scrollUntilVisible:
+    element: 確認済みにする
+- tapOn: 確認済みにする
+- extendedWaitUntil:
+    visible: 確認済みの1件を登録
+    timeout: 15000
+- tapOn: 確認済みの1件を登録
+- assertVisible: "(?s).*FinalShop.*合計 600円.*"
+- tapOn: 確定する
+- extendedWaitUntil:
+    visible: "5,000 円|3,000 円"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 30000
+- assertNotVisible: 未確定のレシート
+- takeScreenshot: split-final
+- stopApp

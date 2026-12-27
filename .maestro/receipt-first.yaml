@@ -1,0 +1,142 @@
+appId: jp.kaimemo.e2e
+---
+- launchApp
+- tapOn: 家族を選ぶ・再接続
+- tapOn: わが家を開く
+- tapOn: 家族の家計簿を開く
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 20000
+- tapOn: 画像・取込
+- scrollUntilVisible:
+    element: 画像を選択
+- tapOn: 画像を選択
+- extendedWaitUntil:
+    visible: ".*Split14.*"
+    timeout: 15000
+- assertVisible: ".*Split13.*"
+- takeScreenshot: split-picker
+- longPressOn:
+    point: "15%,33%"
+- tapOn:
+    point: "48%,33%"
+- takeScreenshot: split-selection
+- tapOn: "選択|開く|SELECT|OPEN"
+- extendedWaitUntil:
+    visible: "送信内容を確認（2枚）"
+    timeout: 60000
+- tapOn:
+    id: review-0
+- tapOn: 原画像・OCR原文を見る
+- scrollUntilVisible:
+    element: 原画像を拡大
+- tapOn: 原画像を拡大
+- takeScreenshot: split-zoom
+- scrollUntilVisible:
+    element: 端末の日本語 OCR 原文
+- swipe:
+    direction: UP
+    duration: 500
+- takeScreenshot: split-raw
+- scrollUntilVisible:
+    element: 読み取りを訂正
+- tapOn: 読み取りを訂正
+- scrollUntilVisible:
+    element:
+      id: ocr-line-1
+- tapOn:
+    id: ocr-line-1
+- eraseText: 30
+- inputText: "2026/12/26 15:32"
+- hideKeyboard
+- assertVisible:
+    id: ocr-line-1
+    text: "2026/12/26 15:32"
+- takeScreenshot: split-ocr-edit
+- scrollUntilVisible:
+    element: 訂正して送信内容を確認
+- tapOn: 訂正して送信内容を確認
+- extendedWaitUntil:
+    visible: "訂正後の送信内容.*"
+    timeout: 15000
+- assertVisible: "(?s).*2026/12/26 15:32.*"
+- assertNotVisible: "(?s).*会員番号000000.*"
+- takeScreenshot: split-masked
+- tapOn: 一覧に戻る
+- tapOn: "送信内容を確認（2枚）"
+- takeScreenshot: split-consent
+- tapOn: この内容で解析
+- extendedWaitUntil:
+    visible: "2枚目 ・ 要確認"
+    timeout: 75000
+- assertVisible: "1枚目 ・ 要確認"
+- takeScreenshot: split-ready
+# Save the second review, but do not mark it checked.
+- scrollUntilVisible:
+    element:
+      id: review-1
+- tapOn:
+    id: review-1
+- scrollUntilVisible:
+    element:
+      id: shop-ai
+- tapOn:
+    id: shop-ai
+- eraseText: 24
+- inputText: DraftShop
+- hideKeyboard
+- scrollUntilVisible:
+    element: 訂正を一時保存
+- tapOn: 訂正を一時保存
+- extendedWaitUntil:
+    visible: "DraftShop"
+    timeout: 15000
+- tapOn: 一覧に戻る
+- scrollUntilVisible:
+    direction: UP
+    element:
+      id: review-0
+- tapOn:
+    id: review-0
+# ML Kit can omit the discount. Never accept 620 or change the printed total.
+- extendedWaitUntil:
+    visible: "合計一致.*600円|要確認 ・ 合計不一致.*620円"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "要確認 ・ 合計不一致.*620円"
+    commands:
+      - takeScreenshot: split-discrepancy
+      - scrollUntilVisible:
+          element:
+            id: discount0
+      - tapOn:
+          id: discount0
+      - eraseText: 6
+      - inputText: "20"
+      - hideKeyboard
+      - scrollUntilVisible:
+          direction: UP
+          element: "合計一致.*600円"
+      - takeScreenshot: split-corrected
+- assertVisible: "合計一致.*600円"
+- scrollUntilVisible:
+    element: 確認済みにする
+- tapOn: 確認済みにする
+- extendedWaitUntil:
+    visible: 確認済みの1件を登録
+    timeout: 15000
+- takeScreenshot: split-one-checked
+- tapOn: 確認済みの1件を登録
+- assertVisible: "(?s).*15:32.*合計 600円.*"
+- assertNotVisible: "(?s).*DraftShop.*合計.*"
+- tapOn: 確定する
+- extendedWaitUntil:
+    visible: "4,400 円|2,400 円"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 30000
+- assertVisible: 未確定のレシート
+- takeScreenshot: split-first
+- stopApp

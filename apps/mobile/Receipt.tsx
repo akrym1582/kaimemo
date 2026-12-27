@@ -12,7 +12,17 @@ import { CameraView, useCameraPermissions } from "expo-camera";
 import { requireNativeModule } from "expo";
 import * as Crypto from "expo-crypto";
 import { useEffect, useState, useRef } from "react";
-import { Alert, Image, Pressable, Text, TextInput, View, useColorScheme } from "react-native";
+import {
+  Alert,
+  Image,
+  Pressable,
+  ScrollView,
+  useWindowDimensions,
+  Text,
+  TextInput,
+  View,
+  useColorScheme,
+} from "react-native";
 import { Camera, Image as Gallery, PenLine } from "lucide-react-native";
 import { api, Denied, Reauthenticate, Conflict } from "./session";
 import { limit, verified, type BatchEdit, type Draft } from "./batch";
@@ -121,6 +131,9 @@ function Reader({
   const [error, warn] = useState("");
   const [turn, rotate] = useState(0);
   const [source, correct] = useState<string>();
+  const [large, enlarge] = useState(false);
+  const [linesOnly, byLine] = useState(false);
+  const { width } = useWindowDimensions();
   const [zoom, expand] = useState(false);
   const saved =
     existing?.value.kind === "purchase" && existing.value.receipt ? existing.value : undefined;
@@ -653,44 +666,96 @@ function Reader({
           {scan && button(zoom ? "原画像を閉じる" : "原画像・OCR原文を見る", () => expand(!zoom))}
           {scan && zoom && (
             <View style={card}>
-              <Image
-                source={{ uri: `data:image/jpeg;base64,${scan.image}` }}
-                resizeMode="contain"
-                style={{ height: turn % 2 ? 260 : 410, transform: [{ rotate: `${turn * 90}deg` }] }}
-                accessibilityLabel="レシート原画像"
-              />
+              {large ? (
+                <ScrollView horizontal>
+                  <Image
+                    source={{ uri: `data:image/jpeg;base64,${scan.image}` }}
+                    resizeMode="contain"
+                    style={{ width: width * 1.7, height: width * 2.25 }}
+                    accessibilityLabel="拡大したレシート"
+                  />
+                </ScrollView>
+              ) : (
+                <Image
+                  source={{ uri: `data:image/jpeg;base64,${scan.image}` }}
+                  resizeMode="contain"
+                  style={{
+                    height: turn % 2 ? 260 : 410,
+                    transform: [{ rotate: `${turn * 90}deg` }],
+                  }}
+                  accessibilityLabel="レシート原画像"
+                />
+              )}
+              {button(large ? "元の大きさ" : "原画像を拡大", () => enlarge(!large))}
               {note("端末の日本語 OCR 原文", true)}
               {note(scan.raw)}
-              {button("画像を回転して見る", () => rotate((turn + 1) % 4))}
+              {!large && button("画像を回転して見る", () => rotate((turn + 1) % 4))}
             </View>
           )}
           {!edit && scan ? (
             <>
               <View style={card}>
-                {note("AI に渡す内容", true)}
+                {note(
+                  scan.corrected !== undefined ? "訂正後の送信内容（マスク済み）" : "AI に渡す内容",
+                  true,
+                )}
                 {note(masked.join("\n") || "送信できる項目がありません")}
               </View>
               {note("画像・原文・会員番号は送りません。試験用の店と商品辞書にない行は省きます。")}
               {source === undefined ? (
-                button("読み取りを訂正", () => correct(scan.corrected ?? scan.raw))
+                button("読み取りを訂正", () => {
+                  const text = scan.corrected ?? scan.raw;
+                  byLine(text.split("\n").length <= 24);
+                  correct(text);
+                })
               ) : (
                 <View style={card}>
                   {note("送信用の読み取りを修正 ・ 原文は保持します")}
-                  <TextInput
-                    multiline
-                    accessibilityLabel="OCR訂正"
-                    style={{
-                      color: ink,
-                      borderColor: blue,
-                      borderWidth: 1,
-                      padding: 12,
-                      borderRadius: 12,
-                      minHeight: 160,
-                    }}
-                    maxLength={12000}
-                    value={source}
-                    onChangeText={correct}
-                  />
+                  {source.split("\n").length <= 24 &&
+                    button(linesOnly ? "全文で編集" : "行ごとに編集", () => byLine(!linesOnly))}
+                  {linesOnly ? (
+                    source.split("\n").map((line, i) => (
+                      <TextInput
+                        key={String(i)}
+                        testID={`ocr-line-${i}`}
+                        accessibilityLabel={`読み取り ${i + 1}行目`}
+                        editable={!busy}
+                        selectTextOnFocus
+                        style={{
+                          color: ink,
+                          borderWidth: 1,
+                          borderRadius: 10,
+                          borderColor: blue,
+                          minHeight: 50,
+                          padding: 10,
+                          fontSize: 16,
+                        }}
+                        value={line}
+                        onChangeText={(value) => {
+                          const fields = source.split("\n");
+                          fields[i] = value.replace(/[\r\n]/g, " ");
+                          const next = fields.join("\n");
+                          if (next.length <= 12000) correct(next);
+                        }}
+                      />
+                    ))
+                  ) : (
+                    <TextInput
+                      multiline
+                      accessibilityLabel="OCR訂正"
+                      style={{
+                        color: ink,
+                        borderColor: blue,
+                        borderWidth: 1,
+                        padding: 12,
+                        borderRadius: 12,
+                        minHeight: 160,
+                      }}
+                      maxLength={12000}
+                      value={source}
+                      onChangeText={correct}
+                    />
+                  )}
                   {button("訂正して送信内容を確認", () =>
                     guard("保存中…", () =>
                       persist({

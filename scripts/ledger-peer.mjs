@@ -98,6 +98,21 @@ if (process.argv[2] === "receipt") {
     );
   }
   console.log("Three independent receipts including both selected photos");
+} else if (["first", "remaining"].includes(process.argv[2])) {
+  const done = process.argv[2] === "remaining";
+  const saved = rows.filter((r) => r.value.receipt);
+  assert.equal(saved.length, done ? 5 : 4);
+  assert.equal(saved.filter((r) => r.value.receipt.time === "15:32").length, 1);
+  assert.equal(saved.filter((r) => r.value.shop === "FinalShop").length, done ? 1 : 0);
+  assert.ok(
+    saved.every((r) => r.value.receipt.total === 600 && r.value.receipt.lines[0].discount === 20),
+  );
+  assert.doesNotMatch(JSON.stringify(saved), /DraftShop|会員番号|initial|corrected|image|raw/);
+  console.log(
+    "Split registration",
+    saved.length,
+    "confirmed receipts. Corrected time appears once.",
+  );
 } else if (process.argv[2] === "flyer") {
   assert.equal(
     rows.filter(
