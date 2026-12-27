@@ -13,6 +13,7 @@ export async function send(url, method, body, headers = {}, status = 200) {
     status,
     `${method} ${url} expected ${status} got ${response.status}`,
   );
+  if (url === "https://127.0.0.1:8788/") assert.equal(response.headers.get("connection"), "close");
   return response.json();
 }
 export async function device() {
