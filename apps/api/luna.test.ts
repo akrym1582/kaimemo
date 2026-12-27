@@ -186,7 +186,7 @@ test("rejects tool calls, mismatch, injection, failed and ambiguous usage with n
 test("named binding, credit, privacy and single-probe approval fail closed", async () => {
   const now = 1700000000;
   const record = {
-    gateway: "kaimemo-luna-check",
+    gateway: "kaimemo",
     model,
     billing: "unified",
     creditNanoUsd: 50000000,
@@ -227,6 +227,7 @@ test("named binding, credit, privacy and single-probe approval fail closed", asy
     assert.equal(approvedBinding(ai, { ...record, [key]: undefined }, now), undefined);
   for (const bad of [
     { gateway: "default" },
+    { gateway: "kaimemo-other" },
     { gateway: "https://invalid.example" },
     { model: "dynamic/test" },
     { creditNanoUsd: 49999999 },
@@ -300,7 +301,7 @@ test("isolated D1 allows only the two pinned payloads once, even after an ambigu
     },
   } as unknown as Pick<Ai, "run">;
   const p = approvedBinding(ai, {
-    gateway: "kaimemo-luna-check",
+    gateway: "kaimemo",
     model,
     billing: "unified",
     creditNanoUsd: 50000000,

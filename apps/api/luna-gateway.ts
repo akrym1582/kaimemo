@@ -5,7 +5,7 @@ import { model, outputLimit, type Dispatch } from "./luna-provider";
 // attestations, not credentials or an API for reading gateway settings.
 const hash = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const approval = z.strictObject({
-  gateway: z.literal("kaimemo-luna-check"),
+  gateway: z.literal("kaimemo"),
   model: z.literal(model),
   billing: z.literal("unified"),
   verifiedAt: z.int().positive(),

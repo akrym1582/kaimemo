@@ -125,7 +125,7 @@ export type Dispatch = (
   },
 ) => Promise<unknown>;
 export async function invoke(s: Submission, dispatch: Dispatch, gateway: string, maximum: number) {
-  if (gateway !== "kaimemo-luna-check" && gateway !== "local-simulation") throw Error("gateway");
+  if (gateway !== "kaimemo" && gateway !== "local-simulation") throw Error("gateway");
   const data = await bounded(
     async (signal) => {
       const r = await dispatch(model, requestFor(s), {
