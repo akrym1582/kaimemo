@@ -48,6 +48,7 @@ try {
       [
         "PATH",
         "HOME",
+        "PNPM_HOME",
         "JAVA_HOME",
         "ANDROID_HOME",
         "ANDROID_SDK_ROOT",
@@ -69,6 +70,10 @@ try {
     REGULAR_CERT_SHA256: pins.sha256,
   };
   const options = { cwd: root, env, stdio: "inherit" };
+  // pnpm/action-setup selects a different store via PNPM_HOME on hosted runners.
+  const store = (cwd, environment) =>
+    run("pnpm", ["store", "path"], { cwd, env: environment, encoding: "utf8" }).trim();
+  assert.equal(store(root, env), store(process.cwd(), process.env));
   run("pnpm", ["install", "--offline", "--frozen-lockfile", "--ignore-scripts"], options);
   const app = join(root, "apps/mobile");
   const proposed = { ...env, EXPO_PUBLIC_MODE: "regular" };
