@@ -61,7 +61,7 @@ const setting = "receipt.method.v1";
 const local = mode === "offline";
 const explanation = local
   ? "端末内で日本語を読み取ります。AI は未設定です。写真や文字は送信しません。原本と下書きは24時間で削除対象です。"
-  : "合成試験 ・ 送信先はローカル Worker の模擬解析です。実運用では Cloudflare Worker から GPT-6 Luna に送信し、料金が発生する場合があります。保存を無効にしても一時保持の可能性があります。";
+  : "合成試験 ・ 送信先はローカル Worker の模擬解析です。実運用では Cloudflare の AI Gateway 経由で GPT-6 Luna に送ります。料金が発生し、一時保持される場合があります。";
 const blank: ReceiptLine = {
   name: "",
   quantity: 1,

@@ -23,7 +23,7 @@ export type Bindings = {
   TASKS: Queue<{ family: string; job: string; generation: string }>;
   PILOT_ONLY?: string;
   REGULAR_SIGNUP?: string;
-  OPENAI_API_KEY?: string;
+  AI?: Pick<Ai,"run">;
   AI_PROVIDER?: string;
   AI_RETRY_TEST?: string;
   AI_TIMEOUT_TEST_JOB?: string;

@@ -51,6 +51,14 @@ test("regular entry is closed without the private approval, no pilot or syntheti
     { REGULAR_SESSION_KEY: "" },
     { LOCAL_TEST_JWK: "" },
     { PILOT_ONLY: "1" },
+    {
+      AI: {
+        run: async () => {
+          throw Error("disabled");
+        },
+      },
+    },
+    { OPENAI_API_KEY: "forbidden" },
     { AI_PROVIDER: "synthetic" },
     { MASKED: {} },
     { ACCESS_KEY: "x" },

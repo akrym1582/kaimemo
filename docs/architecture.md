@@ -12,7 +12,7 @@
 | API | Cloudflare Workers + Hono。認証、家庭の認可、入力検証、利用枠、非同期処理の受付を担当 |
 | 共通 D1 | Users、Devices、Sessions、Families、FamilyMembers、Invitations、Subscriptions、AiUsage、SecurityEvents。別の論理領域に公開商品・店舗・共有許諾済み特売 |
 | 家庭別 SQLite | 家族 ID ごとに SQLite-backed Durable Object を1つ割り当てる。Receipts、ReceiptItems、Discounts、PrivateFlyers、Offers、ShoppingListItems、Changes、SchemaVersions |
-| ファイルと解析 | 非公開 R2、Queues、Workers AI / OpenAI の交換可能なアダプター。定期処理には Cron Triggers、通知には Expo Notifications を想定 |
+| ファイルと解析 | 非公開 R2、Queues、Workers AI バインディングと Cloudflare AI Gateway（初期無効）。定期処理には Cron Triggers、通知には Expo Notifications を想定 |
 | 課金 | 公開前に Google Play と RevenueCat を検討。サーバーで契約状態を検証し、重複イベントは一度だけ適用 |
 
 共通 D1 で所属を検証した後にサーバーが決定した ID を使い、`env.FAMILY_DB.getByName(familyId)` で家庭を選択する。家庭単位の DB は D1 の個別バインディングを増設せず動的に取得できる。家庭をまたぐ SQL JOIN は前提にしない。価格計算の再現用に購入時の名称・容量・金額を明細に残す。

@@ -12,9 +12,8 @@ test("offline Responses adapter accepts only supported facts and accounts for ou
     record: async (a, b) => {
       charged = a + b;
     },
-    respond: async (endpoint, request) => {
+    respond: async (request) => {
       calls++;
-      assert.equal(endpoint, "https://api.openai.com/v1/responses");
       const body = JSON.parse(JSON.stringify(request));
       assert.equal(body.store, false);
       assert.equal(body.text.format.strict, true);

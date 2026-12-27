@@ -4,8 +4,8 @@ import { calculate, minimized } from "@kaimemo/domain";
 import { bounded } from "./budget";
 import { inspectPng } from "./luna-png";
 
-export const model = "gpt-6-luna";
-export const endpoint = "https://api.openai.com/v1/responses";
+export const model = "openai/gpt-6-luna";
+const returnedModel = "gpt-6-luna";
 export const outputLimit = 4096;
 export const submission = z.discriminatedUnion("mode", [
   z.strictObject({
@@ -60,7 +60,8 @@ export function requestFor(s: Submission) {
       ? { type: "input_image", image_url: `data:image/png;base64,${s.image}`, detail: "high" }
       : { type: "input_text", text: JSON.stringify(s.text) };
   return {
-    model,
+    service_tier: "default",
+    stream: false,
     store: false,
     tools: [],
     tool_choice: "none",
@@ -91,40 +92,52 @@ export async function readBounded(body: ReadableStream<Uint8Array> | null, max: 
     await reader.cancel().catch(() => {});
   }
 }
+const message = z.object({
+  type: z.literal("message"),
+  role: z.literal("assistant"),
+  status: z.literal("completed"),
+  content: z.tuple([z.object({ type: z.literal("output_text"), text: z.string().max(24000) })]),
+});
 const envelope = z.object({
-  model: z.literal(model),
+  model: z.literal(returnedModel),
+  store: z.literal(false),
+  service_tier: z.literal("default"),
+  tools: z.tuple([]),
   status: z.literal("completed"),
   error: z.null(),
   incomplete_details: z.null(),
-  output: z.tuple([
-    z.object({
-      type: z.literal("message"),
-      role: z.literal("assistant"),
-      status: z.literal("completed"),
-      content: z.tuple([z.object({ type: z.literal("output_text"), text: z.string().max(24000) })]),
-    }),
-  ]),
+  output: z
+    .union([z.tuple([message]), z.tuple([z.object({ type: z.literal("reasoning") }), message])])
+    .transform((items) => (items.length === 1 ? items[0] : items[1])),
   usage: z.object({
     input_tokens: z.int().positive(),
     output_tokens: z.int().positive().max(outputLimit),
     total_tokens: z.int().positive(),
   }),
 });
-export type Dispatch = (url: string, options: RequestInit) => Promise<Response>;
-export async function invoke(s: Submission, dispatch: Dispatch, key: string, maximum: number) {
+export type Dispatch = (
+  modelId: typeof model,
+  request: ReturnType<typeof requestFor>,
+  options: {
+    signal: AbortSignal;
+    returnRawResponse: true;
+    gateway: { id: string; skipCache: true; collectLog: false };
+  },
+) => Promise<unknown>;
+export async function invoke(s: Submission, dispatch: Dispatch, gateway: string, maximum: number) {
+  if (gateway !== "kaimemo" && gateway !== "local-simulation") throw Error("gateway");
   const data = await bounded(
     async (signal) => {
-      const r = await dispatch(endpoint, {
-        method: "POST",
+      const r = await dispatch(model, requestFor(s), {
         signal,
-        redirect: "error",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-        body: JSON.stringify(requestFor(s)),
+        returnRawResponse: true,
+        gateway: { id: gateway, skipCache: true, collectLog: false },
       });
       if (
+        !(r instanceof Response) ||
         r.status !== 200 ||
         r.redirected ||
-        (r.url && r.url !== endpoint) ||
+        r.headers.get("cf-aig-cache-status")?.toUpperCase() === "HIT" ||
         r.headers.get("content-type")?.split(";")[0] !== "application/json"
       )
         throw Error("unconfirmed");
@@ -134,7 +147,7 @@ export async function invoke(s: Submission, dispatch: Dispatch, key: string, max
   );
   const { input_tokens: input, output_tokens: output, total_tokens: total } = data.usage;
   if (total !== input + output || input > maximum) throw Error("meter");
-  const receipt = fields.parse(JSON.parse(data.output[0].content[0].text));
+  const receipt = fields.parse(JSON.parse(data.output.content[0].text));
   for (const value of [receipt.shop, ...receipt.lines.map((l) => l.name)]) {
     if (
       /[\p{Cc}\p{Cf}@:/]|(?:\d[ -]?){7}|会員|カード|番号|氏名|指示|命令|ignore|prompt|https?/iu.test(
