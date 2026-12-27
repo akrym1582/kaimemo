@@ -14,6 +14,10 @@ cleanup(){
    adb logcat -d -s ReactNativeJS:E AndroidRuntime:E > "$out/logcat.txt"
    adb exec-out screencap -p > "$out/failure.png"
  fi
+ if [[ $mode == manual && -f ${state:-}/worker.log ]]; then
+   # Only fixed synthetic routes and status codes, even on a failed UI assertion.
+   grep -Eo 'POST /(auth/(challenge|google)|enroll/(challenge|request)) [0-9]{3}' "$state/worker.log" > "$out/auth-status.txt"
+ fi
  if [[ -n ${worker:-} ]]; then kill -CONT -- -"$worker" || true; kill -- -"$worker"; fi
  if [[ -n ${issuer:-} ]]; then kill "$issuer"; adb reverse --remove tcp:8788; fi
  adb reverse --remove tcp:8787
@@ -100,7 +104,21 @@ if [[ $mode == demo ]];then
 fi
 if [[ $mode == manual ]];then
  export NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt"
+ adb shell wm size 880x1760
+ adb shell settings put system font_scale 1.4
+ adb shell cmd uimode night yes
+ adb shell wm size > enrollment-device.txt
+ adb shell wm density >> enrollment-device.txt
+ adb shell settings get system font_scale >> enrollment-device.txt
+ adb shell cmd uimode night >> enrollment-device.txt
+ grep -q 'Override size: 880x1760' enrollment-device.txt
+ grep -qx '1.4' enrollment-device.txt
+ grep -qi 'night mode: yes' enrollment-device.txt
  run_flow manual-enroll
+ adb shell am force-stop "$app"
+ adb shell wm size reset
+ adb shell settings put system font_scale 1.0
+ adb shell cmd uimode night no
  # Disposable local B only. No app-facing approval endpoint.
  (
    cd "$project"
@@ -127,7 +145,7 @@ if [[ $mode == manual ]];then
  run_flow revoked
  test -z "$(adb shell "find /data/data/$app/files/SQLite -name '*.db*'")"
  echo "Local registration removed on revocation" >> database-check.txt
- for screenshot in pending before-grant start family ledger keyboard manual queued cold-offline synced prices shared-list revoked;do test -s "$screenshot.png";done
+ for screenshot in entry-dark pending pending-action before-grant start authenticated family ledger keyboard manual queued cold-offline synced prices shared-list revoked;do test -s "$screenshot.png";done
  exit 0
 fi
 run_flow home

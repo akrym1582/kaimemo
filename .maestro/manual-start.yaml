@@ -1,12 +1,16 @@
 appId: jp.kaimemo.manual
 ---
 - launchApp
-- assertVisible: 架空アカウントでログイン
+- assertVisible: 参加を申請する
+- assertVisible: 保存した端末で再接続
+- assertVisible: 試験用ログイン
 - takeScreenshot: start
-- tapOn: 架空アカウントでログイン
+- tapOn: 試験用ログイン
 - extendedWaitUntil:
     visible: 端末の署名を確認しました
     timeout: 18000
+- assertNotVisible: 参加を申請する
+- takeScreenshot: authenticated
 - assertNotVisible: 招待 QR を読み取る
 - assertVisible:
     id: invitation-code
