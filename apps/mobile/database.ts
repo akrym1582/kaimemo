@@ -1,3 +1,4 @@
+import { draftSchema, limit } from "./batch";
 import { samples } from "./samples";
 import { mode } from "./mode";
 import * as Crypto from "expo-crypto";
@@ -112,7 +113,7 @@ export async function bookFile(family: string | null) {
   const db = await open(`${scope}.db`, key);
   try {
     await db.execAsync(
-      "CREATE TABLE IF NOT EXISTS flyer_source(part INTEGER PRIMARY KEY,chunk TEXT NOT NULL);CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL);CREATE TABLE IF NOT EXISTS originals(id TEXT PRIMARY KEY,body TEXT NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS receipt_drafts(id TEXT PRIMARY KEY,body TEXT NOT NULL);CREATE TABLE IF NOT EXISTS flyer_source(part INTEGER PRIMARY KEY,chunk TEXT NOT NULL);CREATE TABLE IF NOT EXISTS ledger(id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL);CREATE TABLE IF NOT EXISTS originals(id TEXT PRIMARY KEY,body TEXT NOT NULL)",
     );
     const row = await db.getFirstAsync<{ body: string }>("SELECT body FROM ledger WHERE id=1");
     const book: Book = row
@@ -131,14 +132,39 @@ export async function bookFile(family: string | null) {
       "SELECT body FROM originals ORDER BY rowid DESC",
     );
     book.originals = stored.map((o) => scanSchema.parse(JSON.parse(o.body)));
+    const pending = await db.getAllAsync<{ id: string; body: string }>(
+      "SELECT id,body FROM receipt_drafts ORDER BY rowid",
+    );
+    book.batch = z
+      .array(draftSchema)
+      .max(limit)
+      .parse(pending.map((r) => JSON.parse(r.body)));
+    let priorJobs = new Map(pending.map((r) => [r.id, r.body]));
     const previous = new Set(book.originals.map((o) => o.id));
     return {
       book,
       async save() {
         const originals = book.originals ?? [];
         const current = new Set(originals.map((o) => o.id));
-        if (current.size > 3) throw new StorageUnavailable();
+        if (current.size > limit) throw new StorageUnavailable();
+        const jobs = new Map(
+          z
+            .array(draftSchema)
+            .max(limit)
+            .parse(book.batch ?? [])
+            .map((d) => [d.id, JSON.stringify(d)]),
+        );
         await db.withTransactionAsync(async () => {
+          // One bounded row per photo, in the same transaction as the outbox.
+          for (const id of priorJobs.keys())
+            if (!jobs.has(id)) await db.runAsync("DELETE FROM receipt_drafts WHERE id=?", id);
+          for (const [id, body] of jobs)
+            if (priorJobs.get(id) !== body)
+              await db.runAsync(
+                "INSERT INTO receipt_drafts VALUES(?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body",
+                id,
+                body,
+              );
           await db.runAsync(
             "INSERT OR REPLACE INTO ledger VALUES(1,?)",
             JSON.stringify(schema.parse(book)),
@@ -165,6 +191,7 @@ export async function bookFile(family: string | null) {
                 JSON.stringify(scanSchema.parse(original)),
               );
         });
+        priorJobs = jobs;
         previousDocument = book.flyer?.id;
         previous.clear();
         for (const id of current) previous.add(id);

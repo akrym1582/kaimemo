@@ -40,9 +40,9 @@ test("同一画像・遅い解析・手修正・破棄・確定の競合", () =>
   assert.throws(() => updateScan(book, { type: "result", job: next, review }));
   assert.equal(book.rows.length, 0);
 });
-test("原本は端末スコープに3件まで、初回候補を保持し削除と期限切れは確定値に影響しない", () => {
+test("原本は端末スコープに10件まで、初回候補を保持し削除と期限切れは確定値に影響しない", () => {
   const book: Book = { rows: [], queue: [], conflicts: [] };
-  for (let n = 0; n < 4; n++) {
+  for (let n = 0; n < 11; n++) {
     const id = crypto.randomUUID(),
       job = crypto.randomUUID();
     const scan = { id, job, expires: 100 + n, image: "image-data", raw: "合計600円" };
@@ -67,14 +67,14 @@ test("原本は端末スコープに3件まで、初回候補を保持し削除�
   }
   assert.deepEqual(
     book.originals?.map((o) => o.expires),
-    [103, 102, 101],
+    Array.from({ length: 10 }, (_, i) => 110 - i),
   );
   assert.equal(book.originals?.[0].initial?.total, 600);
   assert.ok(!JSON.stringify(book.queue).includes("image-data"));
   updateScan(book, { type: "erase", id: book.queue[2].id });
-  expire(book, 101);
+  expire(book, 109);
   assert.equal(book.originals?.length, 1);
-  expire(book, 103);
+  expire(book, 110);
   assert.equal(book.originals?.length, 0);
-  assert.equal(book.queue.length, 4);
+  assert.equal(book.queue.length, 11);
 });

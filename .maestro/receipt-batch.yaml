@@ -1,0 +1,127 @@
+appId: jp.kaimemo.e2e
+---
+- launchApp
+- tapOn: 家族を選ぶ・再接続
+- tapOn: わが家を開く
+- tapOn: 家族の家計簿を開く
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 20000
+# Discard the unfinished synthetic camera test before starting the batch.
+- tapOn: 未確定のレシート
+- scrollUntilVisible:
+    element: 原画像と候補を破棄
+- tapOn: 原画像と候補を破棄
+- tapOn: 破棄
+- extendedWaitUntil:
+    visible: 画像を選択
+    timeout: 15000
+- tapOn: 画像を選択
+- extendedWaitUntil:
+    visible: ".*Batch12.*"
+    timeout: 15000
+- assertVisible: ".*Batch11.*"
+- takeScreenshot: batch-picker
+- longPressOn:
+    point: "15%,33%"
+- tapOn:
+    point: "48%,33%"
+- takeScreenshot: batch-selection
+- tapOn: "選択|開く|SELECT|OPEN"
+- extendedWaitUntil:
+    visible: "送信内容を確認（2枚）"
+    timeout: 60000
+- takeScreenshot: batch-waiting
+- stopApp
+- launchApp
+- tapOn: 家族を選ぶ・再接続
+- tapOn: わが家を開く
+- tapOn: 家族の家計簿を開く
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 20000
+- tapOn: 未確定のレシート
+- tapOn: "送信内容を確認（2枚）"
+- takeScreenshot: batch-consent
+- tapOn: この内容で解析
+- extendedWaitUntil:
+    visible: "2枚目 ・ 要確認"
+    timeout: 75000
+- assertVisible: "1枚目 ・ 要確認"
+- takeScreenshot: batch-ready
+- tapOn:
+    id: review-0
+# ML Kit can omit the discount. Never accept 620 or change the printed total.
+- extendedWaitUntil:
+    visible: "合計一致.*600円|要確認 ・ 合計不一致.*620円"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "要確認 ・ 合計不一致.*620円"
+    commands:
+      - takeScreenshot: batch-discrepancy
+      - scrollUntilVisible:
+          element:
+            id: discount0
+      - tapOn:
+          id: discount0
+      - eraseText: 6
+      - inputText: "20"
+      - hideKeyboard
+      - scrollUntilVisible:
+          direction: UP
+          element: "合計一致.*600円"
+      - takeScreenshot: batch-corrected
+- assertVisible: "合計一致.*600円"
+- scrollUntilVisible:
+    element: 確認済みにする
+- tapOn: 確認済みにする
+- extendedWaitUntil:
+    visible: 確認済みの1件を登録
+    timeout: 15000
+- takeScreenshot: batch-partial
+- scrollUntilVisible:
+    element:
+      id: review-1
+- tapOn:
+    id: review-1
+# ML Kit can omit the discount. Never accept 620 or change the printed total.
+- extendedWaitUntil:
+    visible: "合計一致.*600円|要確認 ・ 合計不一致.*620円"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "要確認 ・ 合計不一致.*620円"
+    commands:
+      - takeScreenshot: batch-discrepancy
+      - scrollUntilVisible:
+          element:
+            id: discount0
+      - tapOn:
+          id: discount0
+      - eraseText: 6
+      - inputText: "20"
+      - hideKeyboard
+      - scrollUntilVisible:
+          direction: UP
+          element: "合計一致.*600円"
+      - takeScreenshot: batch-corrected
+- assertVisible: "合計一致.*600円"
+- scrollUntilVisible:
+    element: 確認済みにする
+- tapOn: 確認済みにする
+- extendedWaitUntil:
+    visible: 確認済みの2件を登録
+    timeout: 15000
+- tapOn: 確認済みの2件を登録
+- assertVisible: "(?s).*合計 1200円.*"
+- takeScreenshot: batch-confirm
+- tapOn: 確定する
+- extendedWaitUntil:
+    visible: "3,800 円|1,800 円"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 30000
+- takeScreenshot: batch-total
+- stopApp

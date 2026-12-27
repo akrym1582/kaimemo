@@ -13,6 +13,7 @@ import expo.modules.kotlin.functions.Coroutine
 fun ModuleDefinitionBuilder.media(device: DeviceModule) {
     val sequence=java.util.concurrent.atomic.AtomicInteger(1)
     var picker: Promise? = null
+    var receipts = false
     Events("onShare")
     OnNewIntent { intent ->
       if(intent.action==Intent.ACTION_SEND){
@@ -58,10 +59,12 @@ fun ModuleDefinitionBuilder.media(device: DeviceModule) {
           promise.reject("BUSY","Picker busy",null)
         } else {
           picker = promise
+          receipts = !flyer
           try {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
               type = if(flyer) "*/*" else "image/*"
               addCategory(Intent.CATEGORY_OPENABLE)
+              if (!flyer) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
               putExtra(Intent.EXTRA_LOCAL_ONLY,true)
               putExtra(Intent.EXTRA_MIME_TYPES,if(flyer) arrayOf("image/png","image/jpeg","application/pdf") else arrayOf("image/png","image/jpeg"))
             }
@@ -77,7 +80,21 @@ fun ModuleDefinitionBuilder.media(device: DeviceModule) {
       if (code == 38472) {
         val promise = picker
         picker = null
-        promise?.resolve(if (result == Activity.RESULT_OK) data?.data?.toString() else null)
+        if (result != Activity.RESULT_OK || data == null) promise?.resolve(null)
+        else if (!receipts) promise?.resolve(data.data?.toString())
+        else {
+          // Never take persistable permissions or hold decoded bitmaps for the batch.
+          val clip = data.clipData
+          if (clip != null && clip.itemCount !in 1..10) {
+            promise?.reject("LIMIT", "Select at most ten images", null)
+          } else {
+            val uris = if (clip == null) listOfNotNull(data.data)
+              else (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+            if (uris.size != (clip?.itemCount ?: 1) || uris.any { it.scheme != "content" })
+              promise?.reject("INVALID", "Invalid image selection", null)
+            else promise?.resolve(uris.map { it.toString() })
+          }
+        }
       }
     }
     AsyncFunction("sampleAsset") Coroutine { flyer: Boolean ->

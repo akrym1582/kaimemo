@@ -556,6 +556,12 @@ export function Ledger({ family, name, start, close }: Props) {
                       family={family}
                       rows={rows}
                       scan={book.scan}
+                      batch={book.batch}
+                      registered={(date) => {
+                        select(date.slice(0, 7));
+                        go("ホーム");
+                        void mutate();
+                      }}
                       cameraStart={cameraStart}
                       manual={() => set(form())}
                       top={() => scroll.current?.scrollTo({ y: 0 })}
@@ -585,16 +591,22 @@ export function Ledger({ family, name, start, close }: Props) {
                       </View>
                       {demo && (
                         <View style={rowStyle}>
-                          {action(book.scan ? "未確定のレシート" : copy.receipt, () => go("取込"))}
+                          {action(
+                            book.scan || book.batch?.length ? "未確定のレシート" : copy.receipt,
+                            () => go("取込"),
+                          )}
                           {action(copy.flyer, () => go("特売"))}
                         </View>
                       )}
                       {family && !manualOnly && (
                         <View style={rowStyle}>
-                          {action(book.scan ? "未確定のレシート" : "レシートを撮る", () => {
-                            camera(!book.scan);
-                            go("取込");
-                          })}
+                          {action(
+                            book.scan || book.batch?.length ? "未確定のレシート" : "レシートを撮る",
+                            () => {
+                              camera(!book.scan && !book.batch?.length);
+                              go("取込");
+                            },
+                          )}
                           {action("チラシ", () => go("特売"))}
                           {action("画像・取込", () => {
                             camera(false);

@@ -5,6 +5,7 @@ export type Book = {
   flyer?: Flyer;
   source?: string;
   scan?: Scan;
+  batch?: import("./batch.ts").Draft[];
   originals?: Scan[];
   awaiting?: boolean;
   rows: Row[];
