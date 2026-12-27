@@ -5,6 +5,12 @@ appId: ${APP_ID}
       true: ${APP_ID == 'jp.kaimemo.e2e'}
     commands:
       - tapOn: 取込
+# Both connected builds disconnect adb reverse before this flow.
+# Wait for the offline notice to settle before locating the fields.
+- extendedWaitUntil:
+    visible: 接続待ち
+    timeout: 35000
+- assertVisible: "更新できません。接続と端末の空き容量を確認してください。"
 - tapOn: 手入力で登録
 - tapOn:
     id: shop
@@ -22,6 +28,12 @@ appId: ${APP_ID}
     id: yen0
 - inputText: "800"
 - hideKeyboard
+- assertVisible:
+    id: product0
+    text: "^Milk$"
+- assertVisible:
+    id: yen0
+    text: "^800$"
 - takeScreenshot: manual
 - scrollUntilVisible:
     element: 確定して保存
