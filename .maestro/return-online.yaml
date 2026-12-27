@@ -1,0 +1,12 @@
+appId: jp.kaimemo.e2e
+---
+# No launchApp, restore button, account selection or ledger access before reauthorization.
+- tapOn: 家計簿へ戻る
+- tapOn: 家族を選ぶ・再接続
+- extendedWaitUntil:
+    visible: わが家を開く
+    timeout: 20000
+- assertNotVisible: 架空アカウントでログイン
+- assertNotVisible: ".*StoreB.*"
+- takeScreenshot: return-online
+- stopApp

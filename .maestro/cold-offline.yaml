@@ -24,4 +24,8 @@ appId: ${APP_ID}
       - assertVisible: 保存した端末で再接続
 - assertNotVisible: ".*StoreB.*"
 - takeScreenshot: cold-offline
-- stopApp
+- runFlow:
+    when:
+      true: ${APP_ID == 'jp.kaimemo.manual'}
+    commands:
+      - stopApp
