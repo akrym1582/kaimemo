@@ -1,0 +1,49 @@
+// Imported only by the loopback Worker. Exercise the same encoded Responses request.
+import { interpret } from "@kaimemo/domain";
+import { endpoint, model } from "./luna-provider";
+import { lunaRoutes } from "./luna";
+export const localLuna = lunaRoutes((env) =>
+  env.LOCAL_TEST_JWK && env.GOOGLE_CLIENT_ID === "local-test" && env.AI_PROVIDER === "synthetic"
+    ? {
+        key: "simulation",
+        text: 32000,
+        image: 64000,
+        async dispatch(url, options) {
+          if (url !== endpoint || options.redirect !== "error") throw Error("unexpected endpoint");
+          const req = JSON.parse(String(options.body));
+          const content = req.input[0].content[0];
+          if (content.type === "input_text" && content.text === JSON.stringify(["合計999999円"]))
+            return new Response(null, { status: 429 });
+          const result = interpret(
+            content.type === "input_text"
+              ? JSON.parse(content.text)
+              : [
+                  "みどりマート",
+                  "2026/12/26 16:32",
+                  "牛乳500ml2個400円",
+                  "値引20円",
+                  "内税8%",
+                  "洗剤1個200円",
+                  "外税10%",
+                  "合計600円",
+                ],
+          );
+          return Response.json({
+            model,
+            status: "completed",
+            error: null,
+            incomplete_details: null,
+            usage: { input_tokens: 500, output_tokens: 200, total_tokens: 700 },
+            output: [
+              {
+                type: "message",
+                role: "assistant",
+                status: "completed",
+                content: [{ type: "output_text", text: JSON.stringify(result) }],
+              },
+            ],
+          });
+        },
+      }
+    : undefined,
+);

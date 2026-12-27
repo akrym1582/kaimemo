@@ -1,0 +1,95 @@
+appId: jp.kaimemo.e2e
+---
+- launchApp
+- tapOn: 家族を選ぶ・再接続
+- tapOn: わが家を開く
+- tapOn: 家族の家計簿を開く
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 20000
+- tapOn: 画像・取込
+- scrollUntilVisible:
+    element: OCR 設定 ・ 端末
+- tapOn: OCR 設定 ・ 端末
+- takeScreenshot: luna-settings
+- scrollUntilVisible:
+    element: 画像 OCR を選択
+- tapOn: 画像 OCR を選択
+- scrollUntilVisible:
+    element: OCR 設定 ・ 画像
+- tapOn: 画像を選択
+- extendedWaitUntil:
+    visible: ".*Vision.*"
+    timeout: 15000
+- takeScreenshot: luna-picker
+- tapOn:
+    point: "15%,33%"
+- extendedWaitUntil:
+    visible: 画像の切り抜きと黒塗り
+    timeout: 30000
+- takeScreenshot: luna-original
+- scrollUntilVisible:
+    element:
+      id: crop-5
+- tapOn:
+    id: crop-5
+- eraseText: 4
+- inputText: "3"
+- hideKeyboard
+- scrollUntilVisible:
+    element: 送信画像を作る
+- takeScreenshot: luna-mask
+- tapOn: 送信画像を作る
+- extendedWaitUntil:
+    visible: 送信する画像
+    timeout: 30000
+- takeScreenshot: luna-preview
+- scrollUntilVisible:
+    element: この画像で解析
+- takeScreenshot: luna-consent
+- tapOn: この画像で解析
+- extendedWaitUntil:
+    visible: 画像からの AI 候補
+    timeout: 30000
+- assertVisible: "合計一致.*600円"
+- assertNotVisible: 原画像・OCR原文を見る
+- takeScreenshot: luna-candidate
+- scrollUntilVisible:
+    element:
+      id: shop-ai
+- tapOn:
+    id: shop-ai
+- eraseText: 24
+- inputText: VisionShop
+- hideKeyboard
+- scrollUntilVisible:
+    element: 訂正を一時保存
+- tapOn: 訂正を一時保存
+- extendedWaitUntil:
+    visible: VisionShop
+    timeout: 20000
+- stopApp
+- launchApp
+- tapOn: 家族を選ぶ・再接続
+- tapOn: わが家を開く
+- tapOn: 家族の家計簿を開く
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 20000
+- tapOn: 未確定のレシート
+- assertVisible: 画像からの AI 候補
+- scrollUntilVisible:
+    element: VisionShop
+- takeScreenshot: luna-restart
+- scrollUntilVisible:
+    element: 照合して登録
+- tapOn: 照合して登録
+- tapOn: 確定する
+- extendedWaitUntil:
+    visible: "5,600 円|3,600 円"
+    timeout: 25000
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 30000
+- takeScreenshot: luna-total
+- stopApp

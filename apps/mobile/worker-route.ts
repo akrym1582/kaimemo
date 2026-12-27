@@ -1,7 +1,7 @@
 // A literal base is supplied by the approved issuer module, never a form or deep link.
 const routes = {
   GET: /^\/v1\/(me|families\/[a-f0-9-]{36}\/(members|registration|changes))$/,
-  POST: /^\/(auth\/(challenge|google|refresh)|v1\/(logout|inspect|accept|families(\/[a-f0-9-]{36}\/(invite|leave|operations))?))$/,
+  POST: /^\/(auth\/(challenge|google|refresh)|v1\/(logout|inspect|accept|families(\/[a-f0-9-]{36}\/(invite|leave|operations|luna))?))$/,
   PUT: /^\/v1\/families\/[a-f0-9-]{36}\/registration$/,
   DELETE: /^\/v1\/(devices\/[a-f0-9-]{36}|families\/[a-f0-9-]{36}\/(remove|members\/[\w-]{43}))$/,
 };

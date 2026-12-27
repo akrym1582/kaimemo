@@ -1,3 +1,4 @@
+import { approvedCeilings, lunaRoutes } from "./luna";
 import { Hono } from "hono";
 import { z } from "zod";
 import { approvedRegular, regularPins } from "../../packages/contracts/regular";
@@ -17,6 +18,7 @@ function approvedResources(): z.infer<typeof resources> | null {
   return null;
 }
 type Environment = {
+  OPENAI_API_KEY?: string;
   REGULAR_DB: D1Database;
   REGULAR_FAMILIES: DurableObjectNamespace<RegularStore>;
   REGULAR_SESSION_KEY: string;
@@ -46,7 +48,15 @@ export async function verifiedBindings(
     !pins.success ||
     !expected.success ||
     approvedPilot() ||
-    Object.keys(env).some((k) => !names.includes(k)) ||
+    Object.keys(env).some(
+      (k) =>
+        !names.includes(k) &&
+        !(
+          k === "OPENAI_API_KEY" &&
+          approvedCeilings() &&
+          /^sk-[a-zA-Z0-9_-]{32,}$/.test(env.OPENAI_API_KEY ?? "")
+        ),
+    ) ||
     names.some((k) => !Object.hasOwn(env, k)) ||
     env.REGULAR_SIGNUP !== "approved-v1" ||
     new URL(url).origin !== pins.data.origin ||
@@ -68,6 +78,7 @@ export async function verifiedBindings(
   return {
     [releaseOrigin]: pins.data.origin,
     DB: env.REGULAR_DB,
+    OPENAI_API_KEY: env.OPENAI_API_KEY,
     FAMILY_DB: env.REGULAR_FAMILIES,
     GOOGLE_CLIENT_ID: pins.data.web,
     GOOGLE_ANDROID_CLIENT_ID: pins.data.android,
@@ -77,6 +88,14 @@ export async function verifiedBindings(
 const app = new Hono<Api>()
   .get("/health", (c) => c.json({ ok: true }))
   .route("/", routes)
+  .route(
+    "/",
+    lunaRoutes((env) => {
+      const caps = approvedCeilings();
+      if (!caps || !env[releaseOrigin] || !env.OPENAI_API_KEY || env.LOCAL_TEST_JWK) return;
+      return { ...caps, key: env.OPENAI_API_KEY, dispatch: (url, options) => fetch(url, options) };
+    }),
+  )
   .onError(reject);
 export default {
   async fetch(req: Request, env: Environment) {

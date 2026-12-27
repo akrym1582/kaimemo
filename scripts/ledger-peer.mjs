@@ -113,6 +113,18 @@ if (process.argv[2] === "receipt") {
     saved.length,
     "confirmed receipts. Corrected time appears once.",
   );
+} else if (process.argv[2] === "vision") {
+  const saved = rows.filter((r) => r.value.receipt);
+  assert.equal(saved.length, 6);
+  const vision = saved.filter((r) => r.value.shop === "VisionShop");
+  assert.equal(vision.length, 1);
+  assert.equal(vision[0].value.receipt.time, "16:32");
+  assert.equal(vision[0].value.receipt.total, 600);
+  assert.doesNotMatch(
+    JSON.stringify(saved),
+    /会員番号|initial|corrected|image|raw|vision|data:|base64/,
+  );
+  console.log("One edited image candidate. No image, original text or draft synchronized.");
 } else if (process.argv[2] === "flyer") {
   assert.equal(
     rows.filter(

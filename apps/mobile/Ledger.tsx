@@ -670,7 +670,11 @@ export function Ledger({ family, name, start, close }: Props) {
                                           resizeMode="contain"
                                           style={{ height: 330 }}
                                         />
-                                        {note("OCR 原文")}
+                                        {note(
+                                          o.vision
+                                            ? "画像からの AI 候補（端末 OCR なし）"
+                                            : "OCR 原文",
+                                        )}
                                         {note(o.raw)}
                                         {o.initial && (
                                           <>
@@ -683,14 +687,18 @@ export function Ledger({ family, name, start, close }: Props) {
                                                 `${o.initial.total ?? "不明"}円`,
                                               ].join(" "),
                                             )}
-                                            {o.initial.lines.map((l, i) => (
-                                              <Text key={String(i)} style={{ color: ink }}>
-                                                {l.name} {l.size}
-                                                {l.unit} ×{l.quantity} {l.gross}円 値引{l.discount}
-                                                円 {l.tax}
-                                                {l.rate}%
-                                              </Text>
-                                            ))}
+                                            {o.initial.missing?.length
+                                              ? note(
+                                                  "未読の数値を含むため、初回の明細金額は表示しません。",
+                                                )
+                                              : o.initial.lines.map((l, i) => (
+                                                  <Text key={String(i)} style={{ color: ink }}>
+                                                    {l.name} {l.size}
+                                                    {l.unit} ×{l.quantity} {l.gross}円 値引
+                                                    {l.discount}円 {l.tax}
+                                                    {l.rate}%
+                                                  </Text>
+                                                ))}
                                           </>
                                         )}
                                         {action(

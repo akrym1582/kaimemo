@@ -106,10 +106,13 @@ fun ModuleDefinitionBuilder.media(device: DeviceModule) {
         android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP)
       }
     }
-    AsyncFunction("scanGallery") Coroutine { source: String ->
-      withContext(Dispatchers.IO) { recognize(selectedImage(requireNotNull(device.appContext.reactContext),source)) }
+    AsyncFunction("prepareReceipt") Coroutine { image: String, bounds: List<Int> ->
+      withContext(Dispatchers.IO) { prepareReceipt(image,bounds) }
     }
-    AsyncFunction("scanPhoto") Coroutine { photo: SharedRef<Bitmap> ->
-      withContext(Dispatchers.IO) { recognize(photo.ref) }
+    AsyncFunction("scanGallery") Coroutine { source: String, vision: Boolean ->
+      withContext(Dispatchers.IO) { recognize(selectedImage(requireNotNull(device.appContext.reactContext),source),vision) }
+    }
+    AsyncFunction("scanPhoto") Coroutine { photo: SharedRef<Bitmap>, vision: Boolean ->
+      withContext(Dispatchers.IO) { recognize(photo.ref,vision) }
     }
 }

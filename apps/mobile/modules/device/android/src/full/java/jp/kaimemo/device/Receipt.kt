@@ -48,14 +48,14 @@ internal fun decodeReceipt(data: ByteArray): Bitmap {
   return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
 }
 
-internal fun recognize(bitmap: Bitmap): Map<String,String> {
+internal fun recognize(bitmap: Bitmap, vision: Boolean = false): Map<String,String> {
   require(bitmap.width.toLong()*bitmap.height <= 16000000)
   val scale = minOf(1f, 1800f / maxOf(bitmap.width,bitmap.height))
   val pixels = Bitmap.createScaledBitmap(bitmap,(bitmap.width*scale).toInt(),(bitmap.height*scale).toInt(),true)
   val client = TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build())
   try {
-    val result = Tasks.await(client.process(InputImage.fromBitmap(pixels,0)),30,TimeUnit.SECONDS)
-    val lines = result.textBlocks.flatMap { it.lines }.sortedBy { it.boundingBox?.top }
+    val lines = if(vision) emptyList() else Tasks.await(client.process(InputImage.fromBitmap(pixels,0)),30,TimeUnit.SECONDS)
+      .textBlocks.flatMap { it.lines }.sortedBy { it.boundingBox?.top }
     val text = lines.joinToString("\n") { it.text }
     require(text.length <= 12000)
     val out = ByteArrayOutputStream()
@@ -70,4 +70,55 @@ internal fun recognize(bitmap: Bitmap): Map<String,String> {
   } finally {
     client.close()
   }
+}
+
+// Render only the selected pixels into a fresh metadata-free grayscale PNG.
+// One horizontal opaque band for IDs, in addition to four crop margins.
+internal fun prepareReceipt(image: String, bounds: List<Int>): String {
+  require(image.length <= 600000 && bounds.size == 6 && bounds.all { it in 0..100 })
+  val (left,top,right,bottom) = bounds
+  require(left + right <= 85 && top + bottom in 1..85 && bounds[4] <= bounds[5])
+  val source = decodeReceipt(Base64.decode(image,Base64.NO_WRAP))
+  val x = source.width*left/100
+  val y = source.height*top/100
+  val crop = Bitmap.createBitmap(source,x,y,source.width*(100-left-right)/100,source.height*(100-top-bottom)/100)
+  val scale = minOf(1f,1080f / maxOf(crop.width,crop.height))
+  val w=(crop.width*scale).toInt()
+  val h=(crop.height*scale).toInt()
+  require(w >= 64 && h >= 64)
+  val bmp = Bitmap.createScaledBitmap(crop,w,h,true)
+  val packed=ByteArrayOutputStream()
+  java.util.zip.DeflaterOutputStream(packed).use { stream ->
+    val row=IntArray(w)
+    val bytes=ByteArray(w+1)
+    for(i in 0 until h){
+      bmp.getPixels(row,0,w,0,i,w,1)
+      val covered = i*100/h in bounds[4] until bounds[5]
+      for(j in row.indices){
+        val rgb=row[j]
+        bytes[j+1]=if(covered) 0 else (((android.graphics.Color.red(rgb)*3+android.graphics.Color.green(rgb)*6+android.graphics.Color.blue(rgb))/10) and 248).toByte()
+      }
+      stream.write(bytes)
+      require(packed.size()<=320000)
+    }
+  }
+  val output=ByteArrayOutputStream()
+  val data=java.io.DataOutputStream(output)
+  fun chunk(name:String,body:ByteArray){
+    val type=name.toByteArray(Charsets.US_ASCII)
+    data.writeInt(body.size)
+    data.write(type)
+    data.write(body)
+    val crc=java.util.zip.CRC32()
+    crc.update(type)
+    crc.update(body)
+    data.writeInt(crc.value.toInt())
+  }
+  data.writeInt(0x89504e47.toInt())
+  data.writeInt(0x0d0a1a0a)
+  chunk("IHDR",java.nio.ByteBuffer.allocate(13).putInt(w).putInt(h).put(8.toByte()).array())
+  chunk("IDAT",packed.toByteArray())
+  chunk("IEND",byteArrayOf())
+  require(output.size()<=320000)
+  return Base64.encodeToString(output.toByteArray(),Base64.NO_WRAP)
 }
