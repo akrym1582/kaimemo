@@ -298,6 +298,17 @@ if [[ $mode == e2e ]]; then
    NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" "$phase" >> ledger.txt
  done
  for screenshot in zoom raw ocr-edit masked consent one-checked first restored candidate-edit final;do test -s "split-$screenshot.png";done
+ adb shell pkill -INT screenrecord || true
+ sleep 2
+ adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
+ adb push "$project/fixtures/Vision.png" /sdcard/Download/Vision.png
+ adb shell touch /sdcard/Download/Vision.png
+ adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/Vision.png
+ run_flow luna
+ for name in settings picker original mask preview consent candidate restart total;do test -s "luna-$name.png";done
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" vision >> ledger.txt
+ grep -Eo 'POST /v1/families/[0-9a-f-]+/luna [0-9]{3} [^)]*\)' "$state/worker.log" | sed -E 's@families/[^/]+/@families/:id/@' > luna-status.txt
+ test "$(grep -c '/luna 200 ' luna-status.txt)" = 6
  # The emulator was booted with adb root. Inspect only the synthetic DB header.
  adb exec-out "head -c 16 /data/data/$app/files/SQLite/*.db" | node -e '
  const bytes=require("node:fs").readFileSync(0)

@@ -12,6 +12,9 @@ appId: jp.kaimemo.e2e
 - scrollUntilVisible:
     element: AIで候補を作成
 - tapOn: AIで候補を作成
+- scrollUntilVisible:
+    element: この内容で解析
+- tapOn: この内容で解析
 - extendedWaitUntil:
     visible: "未確定 ・ 信頼度.*"
     timeout: 40000

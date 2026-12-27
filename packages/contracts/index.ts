@@ -76,6 +76,10 @@ const permitted =
 export const masked = z.array(z.string().max(50).regex(permitted)).min(1).max(100);
 export const jobInput = z.strictObject({ job: z.uuid(), text: masked });
 export const candidate = z.strictObject({
+  missing: z
+    .array(z.string().regex(/^(?:q|sz|gross|discount)\d{1,2}$/))
+    .max(200)
+    .optional(),
   shop: z.string().max(80),
   date: z.string().max(10),
   time: z.string().max(5),
@@ -87,6 +91,7 @@ export type Candidate = z.infer<typeof candidate>;
 export type ReceiptLine = z.infer<typeof receiptLine>;
 
 export const scanSchema = z.strictObject({
+  vision: z.boolean().optional(),
   id: z.uuid(),
   job: z.uuid(),
   raw: z.string().max(12000),

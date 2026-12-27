@@ -159,6 +159,7 @@ routes.use("/v1/families/:id/*", async (c, next) => {
         c.req.method === "POST" &&
         (c.req.path.endsWith("/leave") ||
           c.req.path.endsWith("/operations") ||
+          /^\/v1\/families\/[^/]+\/luna$/.test(c.req.path) ||
           /^\/v1\/families\/[^/]+\/receipts(?:\/[^/]+\/cancel)?$/.test(c.req.path))
       ))
   )

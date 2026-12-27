@@ -65,6 +65,8 @@ appId: jp.kaimemo.e2e
 - tapOn: 一覧に戻る
 - tapOn: "送信内容を確認（2枚）"
 - takeScreenshot: split-consent
+- scrollUntilVisible:
+    element: この内容で解析
 - tapOn: この内容で解析
 - extendedWaitUntil:
     visible: "2枚目 ・ 要確認"

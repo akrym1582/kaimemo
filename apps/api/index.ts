@@ -1,3 +1,4 @@
+import {localLuna} from "./luna-local";
 import { origin } from "./identity";
 import { consume, sweep, receiptRoutes } from "./jobs";
 import routes from "./routes";
@@ -39,6 +40,7 @@ export const app = new Hono()
     ),
   )
   .route("/", routes)
+  .route("/",localLuna)
   .route("/v1/families/:id/receipts", receiptRoutes)
   .onError((error, c) => {
     const status =

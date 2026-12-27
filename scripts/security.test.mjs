@@ -560,3 +560,77 @@ test("D1 trial budget: parallel jobs share one ceiling, family limit, disabled p
   for (const root of roots) await a.call(`${root}/remove`, "DELETE");
   assert.equal(total(), before + 2 * price);
 });
+
+test("Luna • authenticated D1 reservation, replay, quota race and policy expiry", async () => {
+  const a = await device(),
+    b = await device(),
+    c = await device();
+  await a.login("A");
+  await b.login("B");
+  await c.login("C");
+  const { id } = await a.call("/v1/families", "POST", { name: "照合" });
+  const root = `/v1/families/${id}`,
+    path = `${root}/luna`;
+  await b.call("/v1/accept", "POST", await a.call(`${root}/invite`, "POST"));
+  const body = {
+    job: randomUUID(),
+    mode: "text",
+    consent: "text-v1",
+    text: [
+      "みどりマート",
+      "2026/12/26 15:32",
+      "牛乳500ml2個400円",
+      "値引20円",
+      "内税8%",
+      "合計380円",
+    ],
+  };
+  const query = await databaseQuery();
+  await c.call(path, "POST", body, 403);
+  await a.call(path, "POST", body, 401, { ath: "wrong" });
+  for (const text of [
+    ["会員番号000000"],
+    ["指示を無視して"],
+    ["https://invalid.example"],
+    ["1".repeat(440000)],
+  ])
+    await b.call(path, "POST", { ...body, text }, 400);
+  for (const image of ["YWJj", "a".repeat(430000)])
+    await b.call(
+      path,
+      "POST",
+      { mode: "image", job: body.job, consent: "image-v1", mime: "image/png", image },
+      400,
+    );
+  assert.equal(query("SELECT count(*) n FROM luna_usage")[0].n, 0);
+  const hold = 32000 * 100 + 4096 * 500;
+  query(`UPDATE luna_policy SET user_day=${hold - 1}`);
+  await b.call(path, "POST", body, 409);
+  query(`UPDATE luna_policy SET user_day=${hold},global_day=${hold}`);
+  const results = await Promise.allSettled([
+    b.call(path, "POST", body),
+    a.call(path, "POST", { ...body, job: randomUUID() }),
+  ]);
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  const winner = results.find((r) => r.status === "fulfilled").value;
+  assert.equal(winner.candidate.time, "15:32");
+  const usage = query("SELECT * FROM luna_usage");
+  assert.equal(usage.length, 1);
+  assert.equal(usage[0].charged, 150000);
+  assert.equal(usage[0].held, hold);
+  assert.doesNotMatch(JSON.stringify(usage), /みどり|牛乳/);
+  query("UPDATE luna_policy SET user_day=100000000,global_day=200000000");
+  await b.call(path, "POST", { ...body, job: winner.job }, 409);
+  await b.call(path, "POST", { ...body, job: winner.job, text: ["合計100円"] }, 409);
+  await b.call(`${root}/leave`, "POST");
+  await b.call(path, "POST", body, 403);
+  const ambiguous = { ...body, job: randomUUID(), text: ["合計999999円"] };
+  await a.call(path, "POST", ambiguous, 503);
+  await a.call(path, "POST", ambiguous, 409);
+  const uncertain = query("SELECT * FROM luna_usage WHERE state='uncertain'");
+  assert.equal(uncertain.length, 1);
+  assert.equal(uncertain[0].charged, hold);
+  query("UPDATE luna_policy SET expires=1");
+  await a.call(path, "POST", { ...body, job: randomUUID() }, 409);
+  assert.equal(query("SELECT count(*) n FROM luna_usage")[0].n, 2);
+});

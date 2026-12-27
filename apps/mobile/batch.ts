@@ -23,6 +23,7 @@ export type BatchEdit =
   | { type: "register"; jobs: string[] };
 
 export function verified(v: Candidate) {
+  if (v.missing?.length || v.lines.some((l) => l.name === "要入力")) throw Error("Incomplete");
   const computed = calculate(v.lines);
   if (!computed || computed.total !== v.total) throw Error("Mismatch");
   return purchase.parse({
@@ -80,13 +81,14 @@ export function editBatch(book: Book, edit: BatchEdit) {
     });
     const originals = drafts
       .filter((d) => edit.jobs.includes(d.job))
-      .map(({ id, job, image, raw, expires, initial }) => ({
+      .map(({ id, job, image, raw, expires, initial, vision }) => ({
         id,
         job,
         image,
         raw,
         expires,
         initial,
+        vision,
       }));
     book.originals = [...originals.reverse(), ...(book.originals ?? [])].slice(0, limit);
     book.queue.push(...selected);

@@ -21,6 +21,7 @@ test("only fixed Worker routes reach transport and redirects never authorize", a
     "/v1/\\me",
     "/auth/google",
     "/enroll/request",
+    "/v1/families/other/luna",
   ])
     await assert.rejects(workerRequest(origin, path, get, send));
   for (const bad of [
@@ -35,6 +36,7 @@ test("only fixed Worker routes reach transport and redirects never authorize", a
   const id = crypto.randomUUID();
   for (const [method, path] of [
     ["POST", "/auth/google"],
+    ["POST", `/v1/families/${id}/luna`],
     ["POST", "/auth/refresh"],
     ["GET", "/v1/me"],
     ["POST", `/v1/families/${id}/operations`],

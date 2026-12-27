@@ -23,6 +23,10 @@ elif [[ ${MANUAL_TEST:-} != yes ]];then
 # Only the disposable local D1 receives a simulation policy.
 pnpm --filter @kaimemo/api exec wrangler d1 execute DB --local --persist-to "$state/db" --command "INSERT INTO trial_policy VALUES(1,1,500000000,500000000,20);$(node scripts/pilot-fixtures.mjs)"
 fi
+if [[ ${MANUAL_TEST:-} != yes ]];then
+ pnpm --filter @kaimemo/api exec wrangler d1 execute DB --local --persist-to "$state/db" --file luna.sql
+ pnpm --filter @kaimemo/api exec wrangler d1 execute DB --local --persist-to "$state/db" --command "INSERT INTO luna_policy VALUES(1,unixepoch()+7200,200000000,400000000,100000000,200000000,4000000,12);"
+fi
 setsid pnpm dev:api "${config[@]}" ${RECEIPT_RETRY:+--test-scheduled} --persist-to "$state/db" --env-file "$PWD/.tls/.env.e2e" > "$state/worker.log" 2>&1 &
 worker=$!
 curl --retry 30 --retry-connrefused --retry-delay 1 --max-time 5 --cacert .tls/ca.crt -fsS https://127.0.0.1:8787/health | grep -q '"ok":true'
