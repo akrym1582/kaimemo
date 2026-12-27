@@ -1,0 +1,21 @@
+import type { copy as labels } from "./copy";
+export const copy: typeof labels = {
+  pilot: "",
+  local: "",
+  account: "Google でログイン",
+  test: "",
+  intake: "",
+  reset: "",
+  resetConfirm: "",
+  back: "",
+  demo: "",
+  practice: "",
+  choose: "",
+  flyer: "",
+  receipt: "",
+  sample: "",
+  practiceReceipt: "",
+  practiceManual: "",
+  practiceLabel: "",
+  shared: "家族共有",
+};

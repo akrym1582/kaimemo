@@ -1,0 +1,9 @@
+appId: jp.kaimemo.local
+---
+- launchApp
+- extendedWaitUntil:
+    visible: もう一度ログインしてください
+    timeout: 18000
+- assertNotVisible: 手入力で登録
+- assertNotVisible: ".*わが家.*"
+- takeScreenshot: expired

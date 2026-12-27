@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -15,14 +16,25 @@ import QRCode from "react-native-qrcode-svg";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { purgeExcept, StorageUnavailable, saveRegistration } from "./database";
 import { enterSession } from "./startup";
-import { manualOnly, mode } from "./mode";
+import { chooseFamily } from "./choose-family";
+import * as vault from "expo-secure-store";
+import { identity } from "./session";
+import { manualOnly, mode, standalone } from "./mode";
 import { api, Denied, forget, login, requestAdmission, Reauthenticate, restore } from "./session";
 
 type Family = { name: string; id: string; deleting?: number; role: "owner" | "member" };
 type Me = { device: string; devices: { id: string }[]; families: Family[] };
 type Member = { role: string; user_id: string };
 const qrPrefix = "kaimemo:invite:";
-export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Family) => void }) {
+export function FamilyPanel({
+  close,
+  open,
+  initial = false,
+}: {
+  initial?: boolean;
+  close?: () => void;
+  open: (f: Family) => void;
+}) {
   const dark = useColorScheme() === "dark";
   const color = dark ? "#EDF4FF" : "#132848";
   const [me, setMe] = useState<Me>();
@@ -38,12 +50,12 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
     );
     return () => clearTimeout(timer);
   }, [review]);
-  const manual = manualOnly;
+  const manual = manualOnly && !standalone;
   const [code, setCode] = useState("");
   const [qr, setQR] = useState("");
   const [scan, setScan] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
-  const regular = mode === "e2e";
+  const regular = standalone || mode === "e2e";
   const [busy, setBusy] = useState(regular);
   const [consenting, setConsenting] = useState(false);
   const lock = useRef(false);
@@ -149,11 +161,30 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
       { text: "実行", onPress: () => run(action) },
     ]);
   }
-  async function reload() {
+  async function reload(resume = false) {
     reset();
     const next: Me = await api("/me");
     await purgeExcept(next.families.filter((f) => !f.deleting).map((f) => f.id));
     setMe(next);
+    if (standalone && resume) {
+      const last = await vault.getItemAsync("last.family");
+      const account = identity();
+      const choice = chooseFamily(
+        next.families,
+        last?.startsWith(`${account}.`) ? last.slice(account.length + 1) : null,
+      );
+      if (choice) {
+        await select(choice);
+        await enter(choice);
+      }
+    }
+  }
+  async function enter(f: Family) {
+    if (standalone) {
+      await vault.setItemAsync("last.family", `${identity()}.${f.id}`);
+      if (AppState.currentState !== "active") return;
+    }
+    open(f);
   }
   const [startup] = useState(() => async () => {
     if (!regular) return;
@@ -167,7 +198,7 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
         );
         return;
       }
-      if (status === "ready") await reload();
+      if (status === "ready") await reload(initial);
     });
   });
   useEffect(() => {
@@ -185,6 +216,7 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
     reset();
     try {
       await forget();
+      if (standalone) await vault.deleteItemAsync("last.family");
     } finally {
       await purgeExcept();
     }
@@ -253,9 +285,9 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
         <Text accessibilityRole="header" style={title}>
           {manual ? "かいメモ ・ 手入力" : "家族と端末"}
         </Text>
-        <Text style={{ color }}>
-          {mode === "preview" ? "家族試用・架空の記録のみ" : "ローカル試験用・合成データ限定"}
-        </Text>
+        {mode !== "regular" && (
+          <Text style={{ color }}>{mode === "preview" ? copy.pilot : copy.local}</Text>
+        )}
         {busy ? (
           <Text style={{ color }}>確認中…</Text>
         ) : message ? (
@@ -329,7 +361,7 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
                     async () => {
                       setConsenting(false);
                       await login("register-v1");
-                      await reload();
+                      await reload(initial);
                     },
                     undefined,
                     "login",
@@ -337,11 +369,11 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
                   {button("同意せず戻る", async () => setConsenting(false))}
                 </>
               ) : (
-                button("架空アカウントでログイン", async () => setConsenting(true))
+                button(copy.account, async () => setConsenting(true))
               )
             ) : (
               button(
-                mode === "manual" ? "試験用ログイン" : "Google でログイン",
+                mode === "manual" ? copy.test : "Google でログイン",
                 async () => {
                   setReview(undefined);
                   await login();
@@ -358,7 +390,7 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
                 async () => {
                   setReview(undefined);
                   await restore();
-                  await reload();
+                  await reload(initial);
                 },
                 undefined,
                 "restore",
@@ -380,7 +412,7 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
                 : button(`${f.name}を開く`, () => select(f), f.id),
             )}
             {button("家族を作成", create)}
-            {manual ? (
+            {manualOnly ? (
               <>
                 <Text style={{ color }}>招待された方は管理者の招待コードを入力してください。</Text>
                 <TextInput
@@ -463,7 +495,7 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
             <Text style={{ color }}>
               {family.role === "owner" ? "管理者" : "メンバー"} ・ {members.length}人
             </Text>
-            {button("家族の家計簿を開く", async () => open(family))}
+            {button("家族の家計簿を開く", () => enter(family))}
             {button("家族一覧へ", reload)}
             {family.role === "owner" ? (
               <>
@@ -475,7 +507,7 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
                     style={{ alignItems: "center", padding: 16, backgroundColor: "white", gap: 8 }}
                   >
                     <QRCode value={qrPrefix + qr} size={180} />
-                    {manual && (
+                    {manualOnly && (
                       <Text style={{ color: "#132848", fontFamily: "monospace" }}>{qr}</Text>
                     )}
                     <Text style={{ color: "#132848" }}>10分以内・1回限り</Text>

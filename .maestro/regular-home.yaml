@@ -1,0 +1,42 @@
+appId: jp.kaimemo.local
+---
+- launchApp
+- assertNotVisible: 参加を申請する
+- assertNotVisible: デモ・同期なし
+- tapOn: 架空アカウントでログイン
+- takeScreenshot: consent
+- tapOn: 同意して続ける
+- extendedWaitUntil:
+    visible: 家族を作成
+    timeout: 18000
+- assertVisible:
+    id: invitation-code
+- tapOn: 家族を作成
+- extendedWaitUntil:
+    visible: 家族の家計簿を開く
+    timeout: 15000
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 22000
+- assertVisible: 手入力で登録
+- assertNotVisible: 取込
+- takeScreenshot: single
+- tapOn: 家族を切替
+- tapOn: 家族を作成
+- extendedWaitUntil:
+    visible: わが家 2
+    timeout: 15000
+- tapOn: 家族の家計簿を開く
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 18000
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: ".*わが家 2.*家族共有.*"
+    timeout: 18000
+- assertVisible: 手入力で登録
+- takeScreenshot: last
+- stopApp

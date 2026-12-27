@@ -8,6 +8,7 @@ import {
   type Api,
   authorize,
   ordinary,
+  releaseOrigin,
   digest,
   enroll,
   requireAuth,
@@ -222,7 +223,7 @@ routes.post("/v1/families/:id/operations", async (c) => {
   const change = operation.parse(await c.req.json());
   const v = change.value;
   if (v.kind === "purchase" && v.receipt) {
-    if (c.env.PILOT_ONLY === "1") throw new HTTPException(403);
+    if (c.env.PILOT_ONLY === "1" || c.env[releaseOrigin]) throw new HTTPException(403);
     const { lines, total } = v.receipt,
       checked = calculate(lines);
     if (

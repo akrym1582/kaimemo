@@ -1,3 +1,4 @@
+import { copy } from "./copy";
 import { type Entry, type Operation, operation, type Purchase, type Row } from "@kaimemo/contracts";
 import { amount, monthly, overlay, prices, productKey, tokyoMonth } from "@kaimemo/domain";
 import { randomUUID } from "expo-crypto";
@@ -370,7 +371,7 @@ export function Ledger({ family, name, start, close }: Props) {
               ? "手入力"
               : demo && tab !== "ホーム"
                 ? tab === "取込"
-                  ? "見本の取込"
+                  ? copy.intake
                   : tab === "履歴"
                     ? "商品別価格"
                     : name
@@ -379,9 +380,9 @@ export function Ledger({ family, name, start, close }: Props) {
           {demo && !draft && !existing
             ? tab === "ホーム" &&
               action(
-                "練習をリセット",
+                copy.reset,
                 () =>
-                  ask("すべての練習記録を消し、見本に戻します", async () => {
+                  ask(copy.resetConfirm, async () => {
                     if (lock.current) return;
                     saving(true);
                     lock.current = true;
@@ -408,7 +409,7 @@ export function Ledger({ family, name, start, close }: Props) {
                   ? "入力をやめる"
                   : family
                     ? "家族を切替"
-                    : "見本に戻る",
+                    : copy.back,
                 () =>
                   existing && !blocked
                     ? editing(undefined)
@@ -421,13 +422,7 @@ export function Ledger({ family, name, start, close }: Props) {
           note(blocked)
         ) : (
           <>
-            {note(
-              family
-                ? `記録先　${name} ・ 家族共有（試験）`
-                : demo
-                  ? "デモ・同期なし（架空）"
-                  : "練習用・同期なし ・ 架空の内容のみ",
-            )}
+            {note(family ? `記録先　${name} ・ ${copy.shared}` : demo ? copy.demo : copy.practice)}
             {!book && note(error ? "暗号化を確認できません。保存を停止しました" : "読み込み中…")}
             {book && family && (
               <View style={rowStyle}>
@@ -453,7 +448,7 @@ export function Ledger({ family, name, start, close }: Props) {
                 {note(
                   family
                     ? "新しい共有チラシがあります。家族名を確認し「特売」で開いてください。"
-                    : "練習用には取り込めません。家族を選択してください。",
+                    : copy.choose,
                 )}
                 {action("共有を取り消す", incoming.cancel)}
               </View>
@@ -554,7 +549,7 @@ export function Ledger({ family, name, start, close }: Props) {
                     !cameraStart &&
                     !book.scan &&
                     action("チラシを取り込む", () => go("特売"))}
-                  {demo && tab === "取込" && !book.scan && action("見本チラシ", () => go("特売"))}
+                  {demo && tab === "取込" && !book.scan && action(copy.flyer, () => go("特売"))}
                   {tab === "取込" && (
                     <Receipt
                       key={book.scan?.job ?? "empty"}
@@ -590,10 +585,8 @@ export function Ledger({ family, name, start, close }: Props) {
                       </View>
                       {demo && (
                         <View style={rowStyle}>
-                          {action(book.scan ? "未確定のレシート" : "見本レシート", () =>
-                            go("取込"),
-                          )}
-                          {action("見本チラシ", () => go("特売"))}
+                          {action(book.scan ? "未確定のレシート" : copy.receipt, () => go("取込"))}
+                          {action(copy.flyer, () => go("特売"))}
                         </View>
                       )}
                       {family && !manualOnly && (
@@ -626,10 +619,10 @@ export function Ledger({ family, name, start, close }: Props) {
                               {demo &&
                                 note(
                                   id === seedId
-                                    ? "同梱サンプル"
+                                    ? copy.sample
                                     : id === receiptId
-                                      ? "練習 ・ 見本レシート"
-                                      : "練習 ・ 手入力",
+                                      ? copy.practiceReceipt
+                                      : copy.practiceManual,
                                 )}
                               {note(
                                 v.date +
@@ -741,7 +734,7 @@ export function Ledger({ family, name, start, close }: Props) {
                         .map((l) => (
                           <View key={l.lineId} style={card}>
                             <Text style={title}>{l.name}</Text>
-                            {demo && note(l.id === seedId ? "同梱サンプル" : "練習")}
+                            {demo && note(l.id === seedId ? copy.sample : copy.practiceLabel)}
                             {note(`${l.date} ・ ${l.shop}　${money(l.yen)}`)}
                             {note(
                               (l.unit === "個" ? "1" : "100") +

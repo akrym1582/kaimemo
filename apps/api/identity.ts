@@ -14,7 +14,10 @@ import { approvedPilot } from "../../packages/contracts/approval";
 import { oauthPair } from "../../packages/contracts/preview";
 import type { FamilyStore } from "./store";
 
+// Only the verified regular entry can set this non-string binding.
+export const releaseOrigin = Symbol();
 export type Bindings = {
+  [releaseOrigin]?: string;
   DB: D1Database;
   MASKED: R2Bucket;
   TASKS: Queue<{ family: string; job: string; generation: string }>;
@@ -35,6 +38,7 @@ export type Api = { Bindings: Bindings; Variables: { principal: Principal } };
 type RequestContext = Context<Api>;
 export const origin = "https://127.0.0.1:8787";
 function serviceOrigin(env: Bindings) {
+  if (env[releaseOrigin]) return env[releaseOrigin];
   if (env.PILOT_ONLY === "1" && !env.LOCAL_TEST_JWK) {
     const approved = approvedPilot();
     requireAuth(approved);
@@ -113,6 +117,7 @@ export async function issue(env: Bindings, sub: string, sid: string, jkt: string
 // Both accepted Google issuer spellings map to the same canonical namespace.
 // Never infer signup from a missing pilot flag. No public deployment is enabled.
 export function ordinary(env: Bindings) {
+  if (env[releaseOrigin]) return !env.LOCAL_TEST_JWK && !env.PILOT_ONLY;
   return (
     env.REGULAR_SIGNUP === "local-v1" &&
     env.PILOT_ONLY === undefined &&

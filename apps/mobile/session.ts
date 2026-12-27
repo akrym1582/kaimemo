@@ -1,3 +1,5 @@
+import { mode } from "./mode";
+import { workerRequest, workerRoute } from "./worker-route";
 import { requireNativeModule } from "expo";
 import * as Crypto from "expo-crypto";
 import * as vault from "expo-secure-store";
@@ -31,6 +33,7 @@ export async function forget() {
   await vault.deleteItemAsync(keyName);
 }
 async function request(path: string, method: string, body?: unknown, access?: string) {
+  const target = mode === "regular" ? workerRoute(origin, method, path) : origin + path;
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   {
     const { x, y } = await native.key(false).catch(() => {
@@ -46,19 +49,23 @@ async function request(path: string, method: string, body?: unknown, access?: st
           .replace(/\//g, "_")
           .replace(/=+$/, "")
       : undefined;
-    const input = `${encode({ alg: "ES256", typ: "dpop+jwt", jwk: { kty: "EC", crv: "P-256", x, y } })}.${encode({ htm: method, htu: origin + path, jti: Crypto.randomUUID(), iat: Math.floor(Date.now() / 1000), ath })}`;
+    const input = `${encode({ alg: "ES256", typ: "dpop+jwt", jwk: { kty: "EC", crv: "P-256", x, y } })}.${encode({ htm: method, htu: target, jti: Crypto.randomUUID(), iat: Math.floor(Date.now() / 1000), ath })}`;
     headers.DPoP = `${input}.${await native.sign(input)}`;
     if (access) headers.Authorization = `DPoP ${access}`;
   }
   const signal = new AbortController();
   const timeout = setTimeout(() => signal.abort(), 12000);
   try {
-    const response = await fetch(origin + path, {
+    const options = {
       method,
       headers,
       body: body ? JSON.stringify(body) : undefined,
       signal: signal.signal,
-    });
+    };
+    const response =
+      mode === "regular"
+        ? await workerRequest(origin, path, options)
+        : await fetch(target, options);
     if (response.status === 401) throw new Reauthenticate();
     if (response.status === 403) throw new Denied();
     if (response.status === 404) throw new Missing();
