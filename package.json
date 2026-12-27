@@ -10,6 +10,7 @@
     "lint": "biome lint apps packages scripts",
     "typecheck": "tsc --noEmit",
     "test": "node --test packages/*/*.test.ts apps/mobile/*.test.ts scripts/admission.test.mjs && pnpm test:api",
+    "test:embed": "node scripts/test-embed.mjs",
     "test:api": "pnpm --filter @kaimemo/api exec vitest run",
     "db:migrate": "pnpm --filter @kaimemo/api exec wrangler d1 migrations apply DB --local",
     "test:security": "bash scripts/security.sh",

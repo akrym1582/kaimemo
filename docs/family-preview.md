@@ -41,6 +41,12 @@ Google の署名と issuer を検証し、2通りの正規表記を https://acco
 
 `bash scripts/test-preview-sign.sh` は Build Tools 36.0.0 と一時鍵で2個の空の APK を検査する。署名部品 scripts/preview-sign.sh は引数に承認済み未署名 APK と新規出力パス、環境にリポジトリ外の PREVIEW_KEYSTORE（別名 family-preview）、PREVIEW_STORE_PASSWORD、上記指紋、別管理の APPROVED_UNSIGNED_SHA256（小文字）を要求。実鍵は未発行。設定検査、署名前のビルド内容の審査、署名処理をつなぐ保護ジョブも未作成。
 
+## Expo 55 のバンドル検査
+
+依存のインストール後、ルートで `pnpm test:embed` を実行する。Git 管理対象のソースから一時コピーを作り、架空の値だけで Android の `expo export:embed` を実行する。6項目とローカル発行者 URL の不在を確認し、コピーとバンドルは削除する。公開版の承認記録は null のまま。実署名や外部接続は試験しない。
+
+Expo 55 は Metro 起動時に `withMetroMultiPlatformAsync` で `EXPO_PUBLIC_PROJECT_ROOT` を設定し、`exportEmbedBundleAndAssetsAsync` でアプリ設定を再読込する。初回にこの値が存在すれば拒否する。再読込では同じプロセスの `export:embed` に限り、アプリのディレクトリと完全一致するパス、初回と同じ6項目を要求する。毎回 `app.config.js` で独立した承認記録と照合する。別コマンドや外部の設定ファイルでは例外を認めない。
+
 ## 画像段階だけの追加承認
 
 [R2 の開始手続き](https://developers.cloudflare.com/r2/get-started/)には checkout が必要で、[無料枠超過分](https://developers.cloudflare.com/r2/pricing/)は従量課金。本人が別途承認した場合に限り管理者が R2 と Queues の編集権限を追加し、非公開バケット、失敗キュー、削除処理と停止手順を確認する。未信頼 PDF の別プロセス隔離、個人情報保護、マスキングの保証がそろうまで実データ禁止。合成レシートの撮影と修正、チラシ共有と失敗ページの再試行も実機で再確認する。
