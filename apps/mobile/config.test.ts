@@ -94,3 +94,67 @@ test("手入力専用ビルドは HTTPS のみでカメラと共有受信を許�
     process.env = before;
   }
 });
+
+test("Expo 55 の同一プロセス再読込だけを許可し、承認も毎回検査する", () => {
+  const before = process.env;
+  const argv = process.argv;
+  const approvalId = load.resolve("../../packages/contracts/approval.ts");
+  const configId = load.resolve("./preview-config.cjs");
+  const original = load.cache[configId];
+  delete load.cache[configId];
+  const validate = load("./preview-config.cjs");
+  load(approvalId);
+  const approvalModule = load.cache[approvalId];
+  assert.ok(approvalModule);
+  const actual = approvalModule.exports;
+  try {
+    process.argv = [process.execPath, "expo", "export:embed"];
+    process.env = { NODE_ENV: "test", ...proposed, EXPO_PUBLIC_PROJECT_ROOT: import.meta.dirname };
+    const env = process.env;
+    assert.throws(() => app(), /Unexpected preview override/);
+    // Validating a separate record never authorizes the initial injected value.
+    const { pins } = validate(proposed);
+    assert.throws(() => validate(env), /Unexpected preview override/);
+    delete env.EXPO_PUBLIC_PROJECT_ROOT;
+    let approved: typeof pins | null = pins;
+    approvalModule.exports = { approvedPilot: () => approved };
+    assert.equal(app().android.package, pins.package);
+    env.EXPO_PUBLIC_PROJECT_ROOT = import.meta.dirname;
+    assert.equal(app().android.package, pins.package);
+    assert.deepEqual(validate(env).pins, pins);
+    assert.throws(() => validate({ ...env }), /Unexpected preview override/);
+    for (const [key, value] of Object.entries({
+      EXPO_PUBLIC_PROJECT_ROOT: `${import.meta.dirname}/..`,
+      EXPO_PUBLIC_TOKEN: "fake",
+      AI_PROVIDER: "fake",
+      LOCAL_TEST_JWK: "fake",
+      ACCESS_KEY: "fake",
+      PREVIEW_ORIGIN: "https://kaimemo.other.workers.dev",
+      PREVIEW_WEB_CLIENT: "123456-other.apps.googleusercontent.com",
+      PREVIEW_ANDROID_CLIENT: "123456-other.apps.googleusercontent.com",
+      PREVIEW_CERT_SHA1: "C".repeat(40),
+      PREVIEW_CERT_SHA256: "C".repeat(64),
+    })) {
+      const old = env[key];
+      env[key] = value;
+      assert.throws(
+        () => validate(env),
+        /Unexpected preview override|Preview changed during export/,
+      );
+      if (old === undefined) delete env[key];
+      else env[key] = old;
+    }
+    process.argv[2] = "prebuild";
+    assert.throws(() => app(), /Unexpected preview override/);
+    process.argv[2] = "export:embed";
+    approved = { ...pins, sha1: "C".repeat(40) };
+    assert.throws(() => app(), /Preview mismatch/);
+    approvalModule.exports = actual;
+    assert.throws(() => app(), /disabled pending approval/);
+  } finally {
+    approvalModule.exports = actual;
+    load.cache[configId] = original;
+    process.argv = argv;
+    process.env = before;
+  }
+});

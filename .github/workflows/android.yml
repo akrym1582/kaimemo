@@ -39,6 +39,7 @@ jobs:
           pnpm test:security | tee evidence/security.txt
           pnpm test:manual | tee evidence/manual.txt
           pnpm test:pilot
+          pnpm test:embed | tee evidence/embed.txt
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
