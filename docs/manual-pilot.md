@@ -30,7 +30,7 @@ WRANGLER_SEND_METRICS=false pnpm test:pilot
 
 ### 非公開の初期構築（所有者が作成と費用条件を承認した後だけ）
 
-1. 所有者が対象アカウント、保存地域、費用の上限と停止担当を決める。アカウントの workers.dev サブドメインは所有者が管理する。ここでは試験用 URL を有効にしない。管理者は所有者が用意した Worker と D1 がどちらも `kaimemo` であることを確認する。同名でも別のアカウントや用途なら中止する。再作成しない。
+1. 所有者が対象アカウント、保存地域、費用の上限と停止担当を決める。既存 Worker の非公開でのコード置換、空の D1 の初期化、SQLite 版の Durable Object（DO）クラス `FamilyStore` の新規追加の3点を明示承認したことを確認する。アカウントの workers.dev サブドメインは所有者が管理する。ここでは試験用 URL を有効にしない。管理者は所有者が用意した Worker と D1 がどちらも `kaimemo` であることを確認する。同名でも別のアカウントや用途なら中止する。再作成しない。
 2. D1 のコンソールで `SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%';` を実行し、利用者のテーブルや移行履歴がないことを確認する。Worker の既存コード、バインディング、公開経路も確認し、使用中や用途不明なら変更しない。管理者専用の非公開作業コピーで `apps/api/wrangler.pilot.jsonc` のゼロの ID だけを確認した D1 の ID に変更する。名前と ID の両方を管理画面と照合する。変更したファイルはコミットしない。公開テンプレート用の検査はこのコピーでは意図的に失敗する。
 3. 管理者は非公開コピーの `apps/api` で `pnpm exec wrangler d1 migrations apply DB --config wrangler.pilot.jsonc --remote` の対象を確認して適用する。所有者が初期化を承認した空の専用 DB に限る。0001～0006 の適用後に対象 D1 のコンソールで次の読み取りを実行し、5列すべてが 0 であることを確認する。エラーや既存行があれば削除せず中止する。
 
@@ -38,8 +38,14 @@ WRANGLER_SEND_METRICS=false pnpm test:pilot
    SELECT (SELECT count(*) FROM pilot) AS grants, (SELECT count(*) FROM enrollment) AS pending, (SELECT count(*) FROM users) AS users, (SELECT count(*) FROM devices) AS devices, (SELECT count(*) FROM sessions) AS sessions;
    ```
 
-4. 所有者が既存 Worker のコード置換と非公開化を明示承認し、復旧用のバージョンを控えた場合だけ、同じディレクトリで `pnpm exec wrangler deploy --config wrangler.pilot.jsonc` を管理者が手動実行する。初回の移行タグ `v1` の `new_sqlite_classes` で SQLite 版の Durable Object（DO）`FamilyStore` が登録される。家族別の実体は利用時に作られる。D1 に家族ごとの DB を手作業で作る必要はない。
+4. 既存 Worker のバージョンは監査記録として控える。上記3点の承認と非公開状態を再確認してから、同じディレクトリで `pnpm exec wrangler deploy --config wrangler.pilot.jsonc` を管理者が手動実行する。初回の移行タグ `v1` の `new_sqlite_classes` で SQLite 版の DO クラス `FamilyStore` が登録される。家族別の実体は利用時に作られる。D1 に家族ごとの DB を手作業で作る必要はない。
 5. Workers & Pages で対象 Worker のバインディングを開き、`DB` の名前・ID と `FAMILY_DB → FamilyStore` を再確認する。DO のクラスと SQLite の移行記録も照合する。ドメインとルートで workers.dev・プレビュー URL が無効、独自ドメインとルートが空であることを確認する。秘密情報・参加者を登録せず、ここで停止する。
+
+### 各操作の直後と途中で失敗した場合
+
+- 成功、失敗、タイムアウトのどの場合も、次の操作前に手順5の公開経路を再確認する。Git 連携で別のビルドや配置が動いていないかも確認する。経路が開いている場合や状態不明の場合は中断し、所有者に連絡して閉鎖を確認する。
+- 時刻、対象コミット、D1 の名前・適用済み移行番号・各件数、Worker の稼働バージョン・バインディング・各経路の状態、DO のクラス・SQLite 移行状況を管理者の非公開記録に残し、確認済みの事実と未確認事項を分けて報告する。途中で未作成のテーブルは「未作成」とし、0件とみなさない。
+- [Cloudflare のロールバック制限](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/#bindings)により、DO クラスの追加などの変更をまたいで旧版に戻せない場合がある。Worker を戻しても D1 は復元されない。自動での再実行、初期化、削除、ロールバックは禁止。途中まで反映された D1 と DO のクラス・名前空間・移行履歴を保持し、実際の状態に合わせた修正をレビューして承認後に適用する。
 
 ## 接続試験を別途承認した後だけ行う作業
 
