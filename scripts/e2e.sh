@@ -56,6 +56,7 @@ else
  test "$(adb shell settings get global airplane_mode_on)" = 1
  echo 'Airplane mode on before installation, Wi-Fi off' > "$out/network.txt"
  apk=preview/kaimemo-x86_64.apk
+ if [[ $mode == offline ]];then apk=apps/mobile/android/app/build/outputs/apk/release/app-release.apk;fi
  "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml > "$out/manifest-check.tmp"
  if grep -Fq 'android.intent.action.SEND"' "$out/manifest-check.tmp"; then exit 1; fi
  echo "Demo has no SEND filter" > "$out/share-check.txt"
@@ -81,6 +82,23 @@ run_flow() {
  # Maestro versions may nest PNGs in a timestamped folder.
  find "$out" -mindepth 2 -name '*.png' -exec cp -n {} "$out/" \;
 }
+if [[ $mode == offline ]];then
+ adb shell pm grant "$app" android.permission.CAMERA
+ adb push "$project/fixtures/Vision.png" /sdcard/Download/Vision.png
+ adb shell touch /sdcard/Download/Vision.png
+ adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/Vision.png
+ run_flow photo-start
+ node "$project/scripts/photo-check.mjs" gesture
+ run_flow photo-preview
+ node "$project/scripts/photo-check.mjs" verify > pixels.txt
+ run_flow photo-save
+ test "$(adb shell settings get global airplane_mode_on)" = 1
+ adb exec-out "head -c 16 /data/data/$app/files/SQLite/sample.db" | node -e '
+ const b=require("node:fs").readFileSync(0)
+ if(b.length!==16||b.toString().startsWith("SQLite format 3"))process.exit(1)
+ console.log("Encrypted database header check passed")' > database-check.txt
+ exit 0
+fi
 if [[ $mode == demo ]];then
  run_flow demo-entry
  run_flow demo-scan

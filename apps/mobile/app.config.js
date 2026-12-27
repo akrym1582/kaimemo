@@ -77,21 +77,21 @@ module.exports = () => {
     });
     origin = pins.origin;
   }
-  if (!["demo", "e2e", "dev", "manual", "preview", "regular", "local"].includes(mode))
+  if (!["offline", "demo", "e2e", "dev", "manual", "preview", "regular", "local"].includes(mode))
     throw new Error("Specify demo, manual, e2e or dev. Production builds are disabled.");
   const manual = mode === "regular" || mode === "local" || mode === "manual" || mode === "preview";
   return {
     name: mode === "regular" ? "かいメモ" : `kaimemo ${mode}`,
     slug: "kaimemo",
-    version: "0.2.0",
+    version: mode === "offline" ? "0.3.0" : "0.2.0",
     userInterfaceStyle: "automatic",
     platforms: ["android"],
     android: {
       package: `jp.kaimemo.${mode}`,
-      versionCode: 2,
+      versionCode: mode === "offline" ? 3 : 2,
       allowBackup: false,
       intentFilters:
-        mode === "demo" || manual
+        ["demo", "offline"].includes(mode) || manual
           ? []
           : [
               {
@@ -103,9 +103,9 @@ module.exports = () => {
               },
             ],
       blockedPermissions: [
-        ...(mode === "demo" || manual
+        ...(["demo", "offline"].includes(mode) || manual
           ? [
-              "CAMERA",
+              ...(mode === "offline" ? ["READ_MEDIA_VISUAL_USER_SELECTED"] : ["CAMERA"]),
               ...(manual ? ["READ_MEDIA_VISUAL_USER_SELECTED"] : ["INTERNET"]),
               "ACCESS_NETWORK_STATE",
               "ACCESS_WIFI_STATE",
@@ -120,7 +120,7 @@ module.exports = () => {
               "RECEIVE_BOOT_COMPLETED",
             ].map((p) => `android.permission.${p}`)
           : []),
-        ...(mode === "demo"
+        ...(["demo", "offline"].includes(mode)
           ? ["com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE"]
           : []),
         "android.permission.RECORD_AUDIO",
@@ -133,7 +133,7 @@ module.exports = () => {
       ...(mode === "regular" ? [releaseTrust] : []),
       ["expo-sqlite", { useSQLCipher: true }],
       ...(manual ? [demoEntry] : [["expo-camera", { recordAudioAndroid: false }]]),
-      ...(mode === "demo"
+      ...(["demo", "offline"].includes(mode)
         ? [demoEntry]
         : mode === "preview" || mode === "regular"
           ? []

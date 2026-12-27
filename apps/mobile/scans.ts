@@ -10,7 +10,7 @@ export type EditScan =
   | { type: "new"; scan: Scan }
   | { type: "discard"; job: string }
   | { type: "result" | "edit"; job: string; review: Candidate }
-  | { type: "retry"; job: string; next: string; corrected?: string };
+  | { type: "retry"; job: string; next: string; corrected?: string; preparedText?: string };
 export function updateScan(book: Book, edit: EditScan) {
   if (edit.type === "batch") return editBatch(book, edit.edit);
   if (edit.type === "import" || edit.type === "remove" || edit.type === "page")
@@ -37,7 +37,13 @@ export function updateScan(book: Book, edit: EditScan) {
   }
   if (edit.type === "retry") {
     if (current.review) throw Error("Already reviewed");
-    book.scan = { ...current, job: edit.next, corrected: edit.corrected ?? current.corrected };
+    if (edit.preparedText !== undefined && !current.vision) throw Error("Unexpected image");
+    book.scan = {
+      ...current,
+      ...(edit.preparedText === undefined ? {} : { raw: edit.preparedText, vision: false }),
+      job: edit.next,
+      corrected: edit.corrected ?? current.corrected,
+    };
     return;
   }
   if (edit.type === "result" && current.review) throw Error("Already reviewed");

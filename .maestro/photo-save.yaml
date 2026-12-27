@@ -1,0 +1,62 @@
+appId: jp.kaimemo.offline
+---
+- tapOn: 画像を拡大
+- takeScreenshot: photo-zoom
+- scrollUntilVisible:
+    element: 全体に戻す
+- tapOn: 全体に戻す
+- scrollUntilVisible:
+    element: この画像を端末で読み取る
+- tapOn: この画像を端末で読み取る
+- extendedWaitUntil:
+    visible: 原画像・OCR原文を見る
+    timeout: 50000
+- takeScreenshot: photo-text
+- scrollUntilVisible:
+    element: 端末で明細を作る
+- tapOn: 端末で明細を作る
+- scrollUntilVisible:
+    element: この内容で解析
+- tapOn: この内容で解析
+- extendedWaitUntil:
+    visible: "合計一致.*600円"
+    timeout: 20000
+- takeScreenshot: photo-candidate
+- tapOn:
+    id: shop-ai
+- eraseText: 24
+- inputText: LocalShop
+- hideKeyboard
+- scrollUntilVisible:
+    element: 訂正を一時保存
+- tapOn: 訂正を一時保存
+- extendedWaitUntil:
+    visible: LocalShop
+    timeout: 20000
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: 未確定のレシート
+    timeout: 20000
+- tapOn: 未確定のレシート
+- scrollUntilVisible:
+    element: LocalShop
+- takeScreenshot: photo-restored
+- scrollUntilVisible:
+    element: 照合して登録
+- tapOn: 照合して登録
+- tapOn: 確定する
+- extendedWaitUntil:
+    visible: "600 円"
+    timeout: 20000
+- takeScreenshot: photo-total
+- tapOn: 特売
+- scrollUntilVisible:
+    element: 見本チラシを解析
+- tapOn: 見本チラシを解析
+- extendedWaitUntil:
+    visible:
+      id: offer0
+    timeout: 50000
+- takeScreenshot: photo-offer
+- stopApp

@@ -2,6 +2,10 @@
 set -euo pipefail
 export EXPO_PUBLIC_MODE=${1:?manual, e2e or demo} NODE_ENV=production
 case "$1" in
+ offline|offline-test)
+   export EXPO_PUBLIC_MODE=offline EXPO_NO_DOTENV=1
+   abi=arm64-v8a
+   if [[ $1 == offline-test ]];then abi=x86_64;fi ;;
  regular|preview)
    # No signing secret allowed in the build job. Expo still requires independent approval.
    [[ ! -v PREVIEW_KEYSTORE && ! -v PREVIEW_STORE_PASSWORD ]]
@@ -21,6 +25,15 @@ if [[ $EXPO_PUBLIC_MODE == preview || $EXPO_PUBLIC_MODE == regular ]]; then
  sed -i '/^        release {/,/^        }/s/signingConfig signingConfigs.debug/signingConfig null/' app/build.gradle
  grep -Fq 'signingConfig null' app/build.gradle
 fi
+if [[ $EXPO_PUBLIC_MODE == offline ]];then
+ test ! -e app/src/main/res/raw/local_ca.crt
+ mkdir -p app/src/main/assets
+ cp ../../../fixtures/Flyer.png app/src/main/assets/
+ if [[ $1 == offline ]];then
+   sed -i '/^        release {/,/^        }/s/signingConfig signingConfigs.debug/signingConfig null/' app/build.gradle
+   grep -Fq 'signingConfig null' app/build.gradle
+ fi
+fi
 if [[ $EXPO_PUBLIC_MODE == demo ]]; then
  test ! -e app/src/main/res/raw/local_ca.crt
  mkdir -p app/src/main/assets
@@ -29,6 +42,13 @@ if [[ $EXPO_PUBLIC_MODE == demo ]]; then
  sed -i '/^        release {/,/^        }/s/signingConfig signingConfigs.debug/signingConfig null/' app/build.gradle
 fi
 ./gradlew :app:assembleRelease -PreactNativeArchitectures="$abi" --max-workers=2 --no-daemon
+if [[ $EXPO_PUBLIC_MODE == offline ]];then
+ apk=app-release.apk
+ if [[ $1 == offline ]];then apk=app-release-unsigned.apk;fi
+ cd ../../..
+ bash scripts/check-offline.sh "apps/mobile/android/app/build/outputs/apk/release/$apk" "$abi"
+ exit 0
+fi
 if [[ $EXPO_PUBLIC_MODE =~ ^(manual|preview|regular|local)$ ]];then
  dir=../../../evidence/$EXPO_PUBLIC_MODE
  mkdir -p "$dir"

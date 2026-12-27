@@ -13,6 +13,8 @@ function installedMode() {
       return "manual";
     case "jp.kaimemo.e2e":
       return "e2e";
+    case "jp.kaimemo.offline":
+      return "offline";
     case "jp.kaimemo.demo":
       return "demo";
     case "jp.kaimemo.dev":

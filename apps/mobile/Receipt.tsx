@@ -1,3 +1,5 @@
+import { Photo } from "./Photo";
+import { interpret } from "@kaimemo/domain";
 import { decimal } from "./number";
 import * as vault from "expo-secure-store";
 import { mode } from "./mode";
@@ -35,7 +37,7 @@ const device = requireNativeModule<{
   sampleAsset(flyer: boolean): Promise<string>;
   flyerPage(data: string, pdf: boolean, index: number): Promise<Pixels>;
   pickReceipt(flyer: false): Promise<string[] | null>;
-  prepareReceipt(image: string, bounds: number[]): Promise<string>;
+  readPrepared(png: string): Promise<string>;
   scanGallery(uri: string, vision: boolean): Promise<Pixels>;
   scanPhoto(photo: unknown, vision: boolean): Promise<Pixels>;
 }>("KaimemoDevice");
@@ -56,8 +58,10 @@ type Props = {
   cameraStart: boolean;
 };
 const setting = "receipt.method.v1";
-const explanation =
-  "合成試験 ・ 送信先はローカル Worker の模擬解析です。実運用では Cloudflare Worker から GPT-6 Luna に送信し、料金が発生する場合があります。保存を無効にしても一時保持の可能性があります。";
+const local = mode === "offline";
+const explanation = local
+  ? "端末内で日本語を読み取ります。AI は未設定です。写真や文字は送信しません。原本と下書きは24時間で削除対象です。"
+  : "合成試験 ・ 送信先はローカル Worker の模擬解析です。実運用では Cloudflare Worker から GPT-6 Luna に送信し、料金が発生する場合があります。保存を無効にしても一時保持の可能性があります。";
 const blank: ReceiptLine = {
   name: "",
   quantity: 1,
@@ -68,6 +72,13 @@ const blank: ReceiptLine = {
   tax: "?",
   rate: "?",
 };
+function localCandidate(raw: string) {
+  const lines = redact(raw);
+  const found = interpret(lines.map((line) => line.replace(/^商品:/, "")));
+  const shop = lines.find((line) => line.startsWith("店名:"));
+  if (shop) found.shop = shop.slice(3);
+  return candidate.safeParse(found).success ? found : interpret([]);
+}
 export function Receipt(props: Props) {
   const [selected, open] = useState<string>();
   const draft = props.batch?.find((d) => d.id === selected);
@@ -141,8 +152,6 @@ function Reader({
   const { width } = useWindowDimensions();
   const [vision, choose] = useState(() => !demo && vault.getItem(setting) === "image");
   const [settings, configure] = useState(false);
-  const [preview, show] = useState<string>();
-  const [margins, crop] = useState(["0", "0", "0", "15", "0", "0"]);
   const [sending, consent] = useState<Scan[]>();
   function blanks(v?: Candidate): Record<string, string> {
     return Object.fromEntries((v?.missing ?? []).map((id) => [id, ""]));
@@ -189,7 +198,7 @@ function Reader({
           ? "同じ処理を続けられません。利用枠や期限を確認してください。"
           : e instanceof Error && e.message === "Duplicate"
             ? "この画像は登録済みです。"
-            : label.includes("AI")
+            : !local && label.includes("AI")
               ? "AIに接続できません。再試行するか手入力してください。"
               : "読み取れません。鮮明な JPEG・PNG（8MB・1600万画素まで）を選び直すか手入力してください。",
       );
@@ -251,7 +260,7 @@ function Reader({
       else warn("カメラが許可されていません。画像選択や手入力も使えます。");
     });
   }
-  const initial = useRef(cameraStart && !scan && !!family);
+  const initial = useRef(cameraStart && !scan && (!!family || local));
   useEffect(() => {
     if (initial.current) {
       initial.current = false;
@@ -263,7 +272,9 @@ function Reader({
     const body = png
       ? { job: s.job, mode: "image", consent: "image-v1", mime: "image/png", image: png }
       : { job: s.job, mode: "text", consent: "text-v1", text: redact(s.corrected ?? s.raw) };
-    const result = await api(`/families/${family}/luna`, "POST", body);
+    const result = local
+      ? { job: s.job, candidate: localCandidate(s.corrected ?? s.raw) }
+      : await api(`/families/${family}/luna`, "POST", body);
     if (result.job !== s.job) throw Error("Unexpected response");
     const review = candidate.parse(result.candidate);
     if (!mounted.current) return;
@@ -393,8 +404,14 @@ function Reader({
         amount(r.value) === v.total,
     );
     Alert.alert(
-      duplicate ? "同じ購入の可能性があります" : demo ? "練習の支出に登録" : "家族の支出に登録",
-      `${v.shop}　${computed.total}円\n${existing ? "明細と税区分を更新します。" : demo ? "この端末だけに保存します。見本の原文と初回候補は取込から24時間で削除対象になります。" : "原画像・原文・初回候補は端末のみ、取込から24時間・最新10件まで。家族には共有されません。"}`,
+      duplicate
+        ? "同じ購入の可能性があります"
+        : local
+          ? "端末の支出に登録"
+          : demo
+            ? "練習の支出に登録"
+            : "家族の支出に登録",
+      `${v.shop}　${computed.total}円\n${existing ? "明細と税区分を更新します。" : local ? "端末内のみ。原本と初回候補は24時間・最新10件まで。" : demo ? "この端末だけに保存します。見本の原文と初回候補は取込から24時間で削除対象になります。" : "原画像・原文・初回候補は端末のみ、取込から24時間・最新10件まで。家族には共有されません。"}`,
       [
         { text: "戻る" },
         {
@@ -434,7 +451,11 @@ function Reader({
         {note("レシートの読み取り方式", true)}
         {note(explanation)}
         {note("次に取り込む画像から適用します。保存済みの下書きは変更されません。")}
-        {note("端末で日本語 OCR 後、補正・確認した許可行だけを送ります。画像は送りません。")}
+        {note(
+          local
+            ? "写真をすぐに読み取ります。文字は後から直せます。"
+            : "端末で日本語 OCR 後、補正・確認した許可行だけを送ります。画像は送りません。",
+        )}
         {button(
           "端末 OCR（標準）",
           () => {
@@ -445,10 +466,12 @@ function Reader({
           !vision,
         )}
         {note(
-          "画像では1枚ずつ切り抜き・黒塗り後に確認した画像を送ります。自動で個人情報を除去できません。",
+          local
+            ? "写真全体を確認してから端末で読み取ります。切り抜きと黒塗りは任意です。"
+            : "写真全体を確認してから送ります。切り抜きと黒塗りは任意です。個人情報は自動で消えません。",
         )}
         {button(
-          "画像 OCR を選択",
+          local ? "画像を確認してから OCR" : "画像 OCR を選択",
           () => {
             vault.setItem(setting, "image");
             choose(true);
@@ -462,9 +485,13 @@ function Reader({
   if (sending)
     return (
       <>
-        {note("文字の送信前確認", true)}
+        {note(local ? "端末で読み取った内容" : "文字の送信前確認", true)}
         {note(explanation)}
-        {note("画像は送りません。個人情報の除外は完全ではありません。全件を確認してください。")}
+        {note(
+          local
+            ? "対応する行だけを端末で変換します。不足分は後から入力してください。"
+            : "画像は送りません。個人情報の除外は完全ではありません。全件を確認してください。",
+        )}
         {button("訂正に戻る", () => {
           consent(undefined);
           top();
@@ -478,7 +505,7 @@ function Reader({
         {button(
           "この内容で解析",
           () =>
-            guard("AI で解析中…", async () => {
+            guard(local ? "端末で変換中…" : "AI で解析中…", async () => {
               consent(undefined);
               for (const [i, d] of sending.entries()) {
                 if (!mounted.current) return;
@@ -501,78 +528,34 @@ function Reader({
         {busy && notice(busy)}
         {error && notice(error)}
         {back && button("一覧に戻る", back)}
-        {note(preview ? "送信する画像" : "画像の切り抜きと黒塗り", true)}
-        <Image
-          accessibilityLabel={preview ? "送信用 PNG" : "端末の原画像"}
-          source={{
-            uri: preview
-              ? `data:image/png;base64,${preview}`
-              : `data:image/jpeg;base64,${scan.image}`,
-          }}
-          resizeMode="contain"
-          style={{ height: 340 }}
-        />
-        {preview ? (
-          <>
-            {note(explanation)}
-            {notice("会員番号・氏名・カード番号・背景が残っていたら送らず、加工し直してください。")}
-            {button("加工に戻る", () => {
-              show(undefined);
+        {note(explanation)}
+        <Photo
+          key={scan.job}
+          original={scan.image}
+          offline={local}
+          busy={!!busy}
+          accept={(png) =>
+            guard(local ? "端末で読み取り中…" : "画像 AI で解析中…", async () => {
+              if (local) {
+                const preparedText = await device.readPrepared(png);
+                await persist({
+                  type: "retry",
+                  job: scan.job,
+                  next: Crypto.randomUUID(),
+                  preparedText,
+                });
+              } else await analyze(scan, png);
               top();
-            })}
-            {button(
-              "この画像で解析",
-              () =>
-                guard("画像 AI で解析中…", async () => {
-                  await analyze(scan, preview);
-                  show(undefined);
-                }),
-              true,
-            )}
-            {!!error &&
-              button("新規ジョブを準備", () =>
-                guard("再確認", () =>
-                  persist({ type: "retry", job: scan.job, next: Crypto.randomUUID() }),
-                ),
-              )}
-          </>
-        ) : (
-          <>
-            {note(
-              "上下左右から切り取る割合（%）。上下合計1〜85%。黒塗りは切り抜き後の上端からの割合で指定します。",
-            )}
-            <View style={row}>
-              {["左", "上", "右", "下", "黒塗り開始", "黒塗り終了"].map((label, i) =>
-                input(
-                  label,
-                  margins[i],
-                  (s) => crop(margins.map((v, n) => (n === i ? s : v))),
-                  `crop-${i}`,
-                ),
-              )}
-            </View>
-            {button(
-              "送信画像を作る",
-              () =>
-                guard("端末で加工中…", async () => {
-                  try {
-                    if (margins.some((s) => decimal(s) === null)) throw Error();
-                    show(
-                      await device.prepareReceipt(
-                        scan.image,
-                        margins.map((s) => Number(decimal(s))),
-                      ),
-                    );
-                  } catch {
-                    warn(
-                      "割合・画像サイズを確認してください。320KB以下になるよう範囲を絞ってください。",
-                    );
-                  }
-                }),
-              true,
-            )}
-          </>
-        )}
+            })
+          }
+        />
+        {!local &&
+          !!error &&
+          button("新規ジョブを準備", () =>
+            guard("再確認", () =>
+              persist({ type: "retry", job: scan.job, next: Crypto.randomUUID() }),
+            ),
+          )}
         {button("取消・画像を削除", () =>
           guard("削除中…", () => persist({ type: "discard", job: scan.job })),
         )}
@@ -585,7 +568,7 @@ function Reader({
       (d) => !d.vision && !d.review && redact(d.corrected ?? d.raw).length,
     );
     const labels = {
-      waiting: "送信待ち",
+      waiting: local ? "確認待ち" : "送信待ち",
       failed: "失敗 ・ 再試行可",
       review: "要確認",
       checked: "確認済み ・ 登録対象",
@@ -634,7 +617,9 @@ function Reader({
           )}
         {!!pending.length &&
           button(
-            `送信内容を確認（${pending.length}枚）`,
+            local
+              ? `端末で明細を作る（${pending.length}枚）`
+              : `送信内容を確認（${pending.length}枚）`,
             () => {
               consent(pending);
               top();
@@ -648,7 +633,7 @@ function Reader({
               d.review
                 ? `${d.review.date} ${d.review.time}　${d.review.shop}　${d.review.total ?? "未読"}円`
                 : d.vision
-                  ? "画像 ・ 開いて加工してください"
+                  ? "画像 ・ 開いて確認してください"
                   : redact(d.corrected ?? d.raw)
                       .slice(0, 2)
                       .join("　") || "文字なし ・ 訂正してください",
@@ -736,7 +721,7 @@ function Reader({
       </>
     );
   }
-  if (!family && !demo)
+  if (!family && !demo && !local)
     return (
       <>
         {notice("練習用・同期なし。レシート解析には家族の選択と接続が必要です。")}
@@ -799,7 +784,9 @@ function Reader({
                 <Text style={{ color: "white", fontWeight: "bold", fontSize: 17 }}>
                   レシート全体を枠に合わせてください
                 </Text>
-                <Text style={{ color: "white" }}>合成画像のみ ・ 日本語 OCR 同梱</Text>
+                <Text style={{ color: "white" }}>
+                  {local ? "端末内で読み取り ・ 外部送信なし" : "合成画像のみ ・ 日本語 OCR 同梱"}
+                </Text>
               </View>
               {button("レシートを撮る", showCamera, true)}
               {button("画像を選択", gallery)}
@@ -807,7 +794,11 @@ function Reader({
           )}
           {button("手入力で登録", manual)}
           {!camera && preferences()}
-          {note("最大10枚 ・ 長押しで複数選択。送信前に内容を確認できます。")}
+          {note(
+            local
+              ? "最大10枚 ・ 長押しで複数選択。内容を確認してから登録してください。"
+              : "最大10枚 ・ 長押しで複数選択。送信前に内容を確認できます。",
+          )}
         </>
       ) : (
         <>
@@ -869,10 +860,21 @@ function Reader({
             <>
               <View style={card}>
                 {note(
-                  scan.corrected !== undefined ? "訂正後の送信内容（マスク済み）" : "AI に渡す内容",
+                  scan.corrected !== undefined
+                    ? local
+                      ? "訂正後の読み取り"
+                      : "訂正後の送信内容（マスク済み）"
+                    : local
+                      ? "端末で変換できる行"
+                      : "AI に渡す内容",
                   true,
                 )}
-                {note(masked.join("\n") || "送信できる項目がありません")}
+                {note(
+                  masked.join("\n") ||
+                    (local
+                      ? "対応する行がありません。明細を手で入力できます。"
+                      : "送信できる項目がありません"),
+                )}
               </View>
               {note("画像は送りません。店名:○○店、商品:品名1個100円 の形式にも対応します。")}
               {source === undefined ? (
@@ -883,7 +885,11 @@ function Reader({
                 })
               ) : (
                 <View style={card}>
-                  {note("送信用の読み取りを修正 ・ 原文は保持します")}
+                  {note(
+                    local
+                      ? "読み取りを修正 ・ 原文は保持します"
+                      : "送信用の読み取りを修正 ・ 原文は保持します",
+                  )}
                   {source.split("\n").length <= 24 &&
                     button(linesOnly ? "全文で編集" : "行ごとに編集", () => byLine(!linesOnly))}
                   {linesOnly ? (
@@ -929,7 +935,7 @@ function Reader({
                       onChangeText={correct}
                     />
                   )}
-                  {button("訂正して送信内容を確認", () =>
+                  {button(local ? "訂正して確認" : "訂正して送信内容を確認", () =>
                     guard("保存中…", () =>
                       persist({
                         type: "retry",
@@ -943,9 +949,9 @@ function Reader({
                 </View>
               )}
               {source === undefined &&
-                !!masked.length &&
+                (local || !!masked.length) &&
                 button(
-                  "AIで候補を作成",
+                  local ? "端末で明細を作る" : "AIで候補を作成",
                   () => {
                     consent([scan]);
                     top();

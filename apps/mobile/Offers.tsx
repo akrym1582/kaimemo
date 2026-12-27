@@ -46,7 +46,7 @@ export function Offers({
   top: () => void;
   refresh: () => void;
 }) {
-  const demo = mode === "demo";
+  const demo = mode === "demo" || mode === "offline";
   const dark = useColorScheme() === "dark",
     ink = dark ? "#EEF5FF" : "#132848",
     blue = dark ? "#ABCCFF" : "#1957BF";

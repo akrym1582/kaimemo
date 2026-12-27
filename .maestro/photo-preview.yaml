@@ -1,0 +1,8 @@
+appId: jp.kaimemo.offline
+---
+- takeScreenshot: photo-gesture
+- tapOn: 仕上がりを確認
+- extendedWaitUntil:
+    visible: 画像を拡大
+    timeout: 30000
+- takeScreenshot: photo-redacted
