@@ -1,0 +1,120 @@
+import {
+  operation,
+  purchase,
+  scanSchema,
+  type Candidate,
+  type Scan,
+} from "../../packages/contracts/index.ts";
+import { amount, productKey, overlay } from "../../packages/domain/index.ts";
+import { calculate } from "../../packages/domain/receipt.ts";
+import { z } from "zod";
+import type { Book } from "./outbox.ts";
+
+export const limit = 10;
+export const draftSchema = scanSchema.extend({
+  state: z.enum(["waiting", "failed", "review", "checked"]),
+});
+export type Draft = z.infer<typeof draftSchema>;
+export type BatchEdit =
+  | { type: "append"; scan: Scan }
+  | { type: "cancelDraft" | "failed" | "uncheck"; job: string }
+  | { type: "replace"; job: string; next: string; corrected?: string }
+  | { type: "candidate" | "amend" | "check"; job: string; review: Candidate }
+  | { type: "register"; jobs: string[] };
+
+export function verified(v: Candidate) {
+  const computed = calculate(v.lines);
+  if (!computed || computed.total !== v.total) throw Error("Mismatch");
+  return purchase.parse({
+    kind: "purchase",
+    status: "confirmed",
+    shop: v.shop,
+    date: v.date,
+    receipt: { time: v.time, total: v.total, lines: v.lines },
+    lines: v.lines.map(({ name, size, unit, quantity }, i) => ({
+      name,
+      size,
+      unit,
+      quantity,
+      yen: computed.values[i],
+    })),
+  });
+}
+
+export function editBatch(book: Book, edit: BatchEdit) {
+  const drafts = book.batch ?? [];
+  const existing = [...book.rows, ...book.queue, ...book.conflicts];
+  if (edit.type === "append") {
+    if (book.scan || drafts.length >= limit) throw Error("Full");
+    if (
+      [...drafts, ...existing].some((r) => r.id === edit.scan.id) ||
+      drafts.some((d) => d.job === edit.scan.job)
+    )
+      throw Error("Duplicate");
+    book.batch = [...drafts, draftSchema.parse({ ...edit.scan, state: "waiting" })];
+    return;
+  }
+  if (edit.type === "register") {
+    if (!edit.jobs.length || new Set(edit.jobs).size !== edit.jobs.length) throw Error("Selection");
+    const seen = overlay(book.rows, book.queue).map((r) => r.value);
+    const selected = edit.jobs.map((job) => {
+      const d = drafts.find((r) => r.job === job);
+      if (!d?.review || d.state !== "checked" || existing.some((r) => r.id === d.id))
+        throw Error("Stale job");
+      const value = verified(d.review);
+      if (
+        seen.some(
+          (v) =>
+            v.kind === "purchase" &&
+            v.status !== "cancelled" &&
+            productKey(v.shop) === productKey(value.shop) &&
+            v.date === value.date &&
+            amount(v) === amount(value) &&
+            (!v.receipt || v.receipt.time === value.receipt?.time),
+        )
+      )
+        throw Error("Possible duplicate");
+      seen.push(value);
+      // Stable operation identifier across cold starts, distinct from the image key.
+      return operation.parse({ op: job, id: d.id, base: 0, value });
+    });
+    const originals = drafts
+      .filter((d) => edit.jobs.includes(d.job))
+      .map(({ id, job, image, raw, expires, initial }) => ({
+        id,
+        job,
+        image,
+        raw,
+        expires,
+        initial,
+      }));
+    book.originals = [...originals.reverse(), ...(book.originals ?? [])].slice(0, limit);
+    book.queue.push(...selected);
+    book.batch = drafts.filter((d) => !edit.jobs.includes(d.job));
+    return;
+  }
+  const d = drafts.find((r) => r.job === edit.job);
+  if (!d) throw Error("Stale job");
+  if (edit.type === "cancelDraft") {
+    book.batch = drafts.filter((r) => r !== d);
+    return;
+  }
+  if (edit.type === "uncheck") {
+    if (d.state !== "checked") throw Error("Not checked");
+    d.state = "review";
+  } else if (edit.type === "replace") {
+    if (d.review || drafts.some((r) => r.job === edit.next)) throw Error("Stale job");
+    d.job = edit.next;
+    d.corrected = edit.corrected ?? d.corrected;
+    d.state = "waiting";
+  } else if (edit.type === "failed") {
+    if (d.review) throw Error("Stale job");
+    d.state = "failed";
+  } else if ("review" in edit) {
+    if (edit.type === "candidate" && d.review) throw Error("Stale job");
+    if (edit.type === "check") verified(edit.review);
+    d.initial ??= edit.review;
+    d.review = edit.review;
+    d.state = edit.type === "check" ? "checked" : "review";
+  }
+}

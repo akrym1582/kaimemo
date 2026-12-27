@@ -1,8 +1,10 @@
+import { editBatch, limit, type BatchEdit } from "./batch.ts";
 import { type FlyerEdit, editFlyer } from "./flyers.ts";
 import type { Scan, Candidate, Operation } from "../../packages/contracts/index.ts";
 import type { Book } from "./outbox.ts";
 
 export type EditScan =
+  | { type: "batch"; edit: BatchEdit }
   | FlyerEdit
   | { type: "erase"; id: string }
   | { type: "new"; scan: Scan }
@@ -10,6 +12,7 @@ export type EditScan =
   | { type: "result" | "edit"; job: string; review: Candidate }
   | { type: "retry"; job: string; next: string; corrected?: string };
 export function updateScan(book: Book, edit: EditScan) {
+  if (edit.type === "batch") return editBatch(book, edit.edit);
   if (edit.type === "import" || edit.type === "remove" || edit.type === "page")
     return editFlyer(book, edit);
   if (edit.type === "erase") {
@@ -20,6 +23,7 @@ export function updateScan(book: Book, edit: EditScan) {
   if (edit.type === "new") {
     if (
       current ||
+      book.batch?.length ||
       [...book.rows, ...book.queue, ...book.conflicts].some((r) => r.id === edit.scan.id)
     )
       throw Error("Duplicate");
@@ -51,10 +55,12 @@ export function confirmScan(book: Book, op: Operation, job: string) {
   )
     throw Error("Unavailable");
   const { review, corrected, ...original } = book.scan;
-  book.originals = [original, ...(book.originals ?? [])].slice(0, 3);
+  book.originals = [original, ...(book.originals ?? [])].slice(0, limit);
   delete book.scan;
 }
 export function expire(book: Book, now: number) {
+  const before = book.batch?.length;
+  book.batch = book.batch?.filter((d) => d.expires > now);
   const timeout = book.flyer && book.flyer.expires <= now;
   if (timeout) {
     delete book.flyer;
@@ -64,5 +70,7 @@ export function expire(book: Book, now: number) {
   if (expired) delete book.scan;
   const count = book.originals?.length;
   book.originals = book.originals?.filter((o) => o.expires > now);
-  return !!timeout || !!expired || count !== book.originals?.length;
+  return (
+    before !== book.batch?.length || !!timeout || !!expired || count !== book.originals?.length
+  );
 }

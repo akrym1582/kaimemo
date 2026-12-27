@@ -85,6 +85,12 @@ if (process.argv[2] === "receipt") {
         ],
       },
     });
+} else if (process.argv[2] === "batch") {
+  const saved = rows.filter((r) => r.value.receipt);
+  assert.equal(saved.length, 3);
+  assert.deepEqual(saved.map((r) => r.value.receipt.time).sort(), ["09:32", "11:32", "12:32"]);
+  assert.ok(saved.every((r) => r.value.receipt.total === 600));
+  console.log("Three independent receipts including both selected photos");
 } else if (process.argv[2] === "flyer") {
   assert.equal(
     rows.filter(

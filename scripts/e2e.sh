@@ -273,6 +273,17 @@ if [[ $mode == e2e ]]; then
  test -s captured.png
  for screenshot in intake camera picker masked original recognized ai-offline candidate tax corrected saved archive initial; do test -s "$screenshot.png"; done
  for screenshot in ledger keyboard manual queued synced prices shared-list refetched; do test -s "$screenshot.png"; done
+ adb shell pkill -INT screenrecord || true
+ sleep 2
+ adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
+ for name in Batch11 Batch12; do
+   adb push "$project/fixtures/$name.png" "/sdcard/Download/$name.png"
+   adb shell touch "/sdcard/Download/$name.png"
+   adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Download/$name.png"
+ done
+ run_flow receipt-batch
+ for screenshot in picker selection waiting consent ready partial confirm total;do test -s "batch-$screenshot.png";done
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" batch >> ledger.txt
  # The emulator was booted with adb root. Inspect only the synthetic DB header.
  adb exec-out "head -c 16 /data/data/$app/files/SQLite/*.db" | node -e '
  const bytes=require("node:fs").readFileSync(0)

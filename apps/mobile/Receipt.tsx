@@ -15,13 +15,14 @@ import { useEffect, useState, useRef } from "react";
 import { Alert, Image, Pressable, Text, TextInput, View, useColorScheme } from "react-native";
 import { Camera, Image as Gallery, PenLine } from "lucide-react-native";
 import { api, Denied, Reauthenticate, Conflict } from "./session";
+import { limit, verified, type BatchEdit, type Draft } from "./batch";
 import type { EditScan } from "./scans";
 
 type Pixels = { image: string; raw: string };
 const device = requireNativeModule<{
   sampleAsset(flyer: boolean): Promise<string>;
   flyerPage(data: string, pdf: boolean, index: number): Promise<Pixels>;
-  pickReceipt(flyer: boolean): Promise<string | null>;
+  pickReceipt(flyer: false): Promise<string[] | null>;
   scanGallery(uri: string): Promise<Pixels>;
   scanPhoto(photo: unknown): Promise<Pixels>;
 }>("KaimemoDevice");
@@ -30,6 +31,10 @@ type Props = {
   family: string | null;
   rows: Row[];
   scan?: Scan;
+  batch?: Draft[];
+  registered?: (date: string) => void;
+  checking?: (review: Candidate) => void;
+  back?: () => void;
   manual: () => void;
   persist: (edit: EditScan) => Promise<void>;
   confirm: (id: string, value: unknown, job: string) => void;
@@ -48,7 +53,42 @@ const blank: ReceiptLine = {
   tax: "?",
   rate: "?",
 };
-export function Receipt({
+export function Receipt(props: Props) {
+  const [selected, open] = useState<string>();
+  const draft = props.batch?.find((d) => d.id === selected);
+  if (!draft) return <Reader {...props} open={open} />;
+  const close = () => {
+    open(undefined);
+    props.top();
+  };
+  async function update(edit: BatchEdit) {
+    await props.persist({ type: "batch", edit });
+  }
+  return (
+    <Reader
+      key={draft.job}
+      {...props}
+      batch={undefined}
+      scan={draft}
+      back={close}
+      checking={async (review) => {
+        await update({ type: "check", job: draft.job, review });
+        close();
+      }}
+      persist={async (e) => {
+        if (e.type === "discard") {
+          await update({ type: "cancelDraft", job: e.job });
+          close();
+        } else if (e.type === "result" || e.type === "edit")
+          await update({ ...e, type: e.type === "edit" ? "amend" : "candidate" });
+        else if (e.type === "retry") await update({ ...e, type: "replace" });
+        else if (e.type === "batch") await update(e.edit);
+        else throw Error("Invalid batch edit");
+      }}
+    />
+  );
+}
+function Reader({
   family,
   existing,
   scan,
@@ -59,7 +99,12 @@ export function Receipt({
   rows,
   top,
   cameraStart,
-}: Props) {
+  batch = [],
+  registered,
+  checking,
+  back,
+  open,
+}: Props & { open?: (id: string) => void }) {
   const demo = mode === "demo";
   const dark = useColorScheme() === "dark",
     ink = dark ? "#EDF4FF" : "#132848",
@@ -69,6 +114,7 @@ export function Receipt({
   const row = { flexDirection: "row", gap: 8, flexWrap: "wrap", alignItems: "center" } as const;
   const [permission, request] = useCameraPermissions();
   const [camera, setCamera] = useState(false);
+  const [continuous, series] = useState(false);
   const [ready, setReady] = useState(false);
   const cameraView = useRef<CameraView>(null);
   const [busy, status] = useState("");
@@ -116,20 +162,50 @@ export function Receipt({
       top();
     }
   }
-  async function accept(pixels: Pixels) {
+  async function accept(pixels: Pixels, many = false) {
     const hash = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, pixels.image);
-    if (mounted.current)
-      await persist({
-        type: "new",
-        scan: {
-          raw: pixels.raw,
-          image: pixels.image,
-          id: imageId(hash),
-          job: Crypto.randomUUID(),
-          expires: Date.now() + 24 * 3600000,
-        },
-      });
+    if (mounted.current) {
+      const scan = {
+        raw: pixels.raw,
+        image: pixels.image,
+        id: imageId(hash),
+        job: Crypto.randomUUID(),
+        expires: Date.now() + 24 * 3600000,
+      };
+      await persist(
+        many ? { type: "batch", edit: { type: "append", scan } } : { type: "new", scan },
+      );
+    }
   }
+  const batchEdit = (edit: BatchEdit) => persist({ type: "batch", edit });
+  const gallery = () =>
+    guard("端末で読み取り中…", async () => {
+      const uris = await device.pickReceipt(false);
+      if (!uris?.length) return;
+      if (uris.length + batch.length > limit) {
+        warn("一度に保存できるのは10枚までです。枚数を減らしてください。");
+        return;
+      }
+      const failures: string[] = [];
+      for (const [i, uri] of uris.entries()) {
+        if (!mounted.current) return;
+        status(`読み取り中　${i + 1} / ${uris.length}`);
+        try {
+          await accept(await device.scanGallery(uri), batch.length + uris.length > 1);
+        } catch (e) {
+          if (e instanceof Reauthenticate || e instanceof Denied) throw e;
+          failures.push(
+            i +
+              1 +
+              "枚目 ・ " +
+              (e instanceof Error && e.message === "Duplicate"
+                ? "重複のため除外"
+                : "読み取り・保存失敗。選び直してください"),
+          );
+        }
+      }
+      warn(failures.join("\n"));
+    });
   function showCamera() {
     void guard("カメラを準備中", async () => {
       setReady(false);
@@ -155,6 +231,10 @@ export function Receipt({
       if (result.state !== "review") continue;
       const review = candidate.parse(result.candidate);
       if (!mounted.current) return;
+      if (batch.length) {
+        await batchEdit({ type: "candidate", job: s.job, review });
+        return;
+      }
       await persist({ type: "result", job: s.job, review });
       set(review);
       return;
@@ -271,7 +351,7 @@ export function Receipt({
     );
     Alert.alert(
       duplicate ? "同じ購入の可能性があります" : demo ? "練習の支出に登録" : "家族の支出に登録",
-      `${v.shop}　${computed.total}円\n${existing ? "明細と税区分を更新します。" : demo ? "この端末だけに保存します。見本の原文と初回候補は取込から24時間で削除対象になります。" : "原画像・原文・初回候補は端末のみ、取込から24時間・最新3件まで。家族には共有されません。"}`,
+      `${v.shop}　${computed.total}円\n${existing ? "明細と税区分を更新します。" : demo ? "この端末だけに保存します。見本の原文と初回候補は取込から24時間で削除対象になります。" : "原画像・原文・初回候補は端末のみ、取込から24時間・最新10件まで。家族には共有されません。"}`,
       [
         { text: "戻る" },
         {
@@ -297,6 +377,137 @@ export function Receipt({
             ),
         },
       ],
+    );
+  }
+  if (batch.length && !camera) {
+    const selected = batch.filter((d) => d.state === "checked");
+    const pending = batch.filter((d) => !d.review && redact(d.corrected ?? d.raw).length);
+    const labels = {
+      waiting: "送信待ち",
+      failed: "失敗 ・ 再試行可",
+      review: "要確認",
+      checked: "確認済み ・ 登録対象",
+    };
+    const total = selected.reduce((sum, d) => sum + (d.review?.total ?? 0), 0);
+    return (
+      <>
+        {note(`レシート一覧 ・ ${batch.length}枚`, true)}
+        {busy && notice(busy)}
+        {error && notice(error)}
+        {note("1枚ずつ別の購入として扱います。分割写真は合算せず、手入力してください。")}
+        {!!selected.length &&
+          button(
+            `確認済みの${selected.length}件を登録`,
+            () =>
+              Alert.alert(
+                "登録前の確認",
+                selected
+                  .map((d) => `${d.review?.date}　${d.review?.shop}　${d.review?.total}円`)
+                  .join("\n") +
+                  "\n合計 " +
+                  total +
+                  "円 ・ 原本はこの端末だけに24時間、最新10件まで。",
+                [
+                  { text: "戻る" },
+                  {
+                    text: "確定する",
+                    onPress: () =>
+                      guard("保存中…", async () => {
+                        try {
+                          await batchEdit({ type: "register", jobs: selected.map((d) => d.job) });
+                          registered?.(selected[0].review?.date ?? "");
+                        } catch {
+                          warn(
+                            "重複の可能性、期限切れ、または保存エラーです。日時・店・合計と空き容量を確認してください。",
+                          );
+                        }
+                      }),
+                  },
+                ],
+              ),
+            true,
+          )}
+        {!!pending.length &&
+          button(
+            `送信内容を確認（${pending.length}枚）`,
+            () =>
+              Alert.alert(
+                "試験用サーバー AI への送信",
+                "画像は送りません。実サービスでは料金が発生する場合があります。送信する文字だけを確認してください。\n" +
+                  pending
+                    .map(
+                      (d) =>
+                        `${batch.indexOf(d) + 1}枚目\n${redact(d.corrected ?? d.raw).join("\n")}`,
+                    )
+                    .join("\n\n"),
+                [
+                  { text: "戻る" },
+                  {
+                    text: "この内容で解析",
+                    onPress: () =>
+                      guard("AI で解析中…", async () => {
+                        for (const d of pending) {
+                          if (!mounted.current) return;
+                          status(`${batch.indexOf(d) + 1}枚目を解析中…`);
+                          try {
+                            await analyze(d);
+                          } catch (e) {
+                            if (e instanceof Reauthenticate || e instanceof Denied) throw e;
+                            await batchEdit({ type: "failed", job: d.job });
+                          }
+                        }
+                      }),
+                  },
+                ],
+              ),
+            true,
+          )}
+        {batch.map((d, i) => (
+          <View key={d.job} style={card}>
+            {note(`${i + 1}枚目 ・ ${labels[d.state]}`, true)}
+            {note(
+              d.review
+                ? `${d.review.date}　${d.review.shop}　${d.review.total ?? "未読"}円`
+                : redact(d.corrected ?? d.raw)
+                    .slice(0, 2)
+                    .join("　") || "文字なし ・ 訂正してください",
+            )}
+            {button(
+              "開いて照合",
+              () => {
+                open?.(d.id);
+                top();
+              },
+              false,
+              `review-${i}`,
+            )}
+            {d.state === "checked" &&
+              button("登録対象から外す", () =>
+                guard("保存中…", () => batchEdit({ type: "uncheck", job: d.job })),
+              )}
+            {button("取消・削除", () =>
+              Alert.alert("この画像と候補を削除しますか？", "登録されません。", [
+                { text: "戻る" },
+                {
+                  text: "削除",
+                  onPress: () =>
+                    guard("削除中…", async () => {
+                      await batchEdit({ type: "cancelDraft", job: d.job });
+                      void api(`${path}/${d.job}/cancel`, "POST").catch(() => {});
+                    }),
+                },
+              ]),
+            )}
+          </View>
+        ))}
+        {batch.length < limit && button("画像を追加", gallery)}
+        {batch.length < limit &&
+          button("続けて撮影", () => {
+            series(true);
+            showCamera();
+          })}
+        {button("手入力で登録", manual)}
+      </>
     );
   }
   if (demo && !existing && !scan) {
@@ -352,6 +563,7 @@ export function Receipt({
     <>
       {busy && notice(busy)}
       {error && notice(error)}
+      {back && button("一覧に戻る", back)}
       {!scan && !existing ? (
         <>
           {camera ? (
@@ -376,15 +588,20 @@ export function Receipt({
                       });
                       if (!photo) throw Error();
                       try {
-                        await accept(await device.scanPhoto(photo));
+                        await accept(await device.scanPhoto(photo), continuous || !!batch.length);
                       } finally {
                         photo.release();
-                        setCamera(false);
+                        if (!continuous || batch.length + 1 >= limit) setCamera(false);
                       }
                     }),
                   true,
                 )}
-              {button("撮影をやめる", () => setCamera(false))}
+              {button(continuous ? "撮影を終える" : "撮影をやめる", () => {
+                setCamera(false);
+                series(false);
+              })}
+              {!batch.length && !continuous && button("連続撮影に切り替え", () => series(true))}
+              {continuous && note(`連続撮影 ・ ${batch.length} / 10 枚`)}
             </>
           ) : (
             <>
@@ -398,17 +615,12 @@ export function Receipt({
                 <Text style={{ color: "white" }}>合成画像のみ ・ 日本語 OCR 同梱</Text>
               </View>
               {button("レシートを撮る", showCamera, true)}
-              {button("画像を選択", () =>
-                guard("端末で読み取り中…", async () => {
-                  const uri = await device.pickReceipt(false);
-                  if (uri) await accept(await device.scanGallery(uri));
-                }),
-              )}
+              {button("画像を選択", gallery)}
             </>
           )}
           {button("手入力で登録", manual)}
           {note(
-            "撮影・画像は端末で読み取り、送信内容を確認してからサーバー AI（試験用）で補完します。",
+            "最大10枚 ・ 長押しで複数選択。撮影・画像は端末で読み取り、送信内容を確認してからサーバー AI（試験用）で補完します。",
           )}
         </>
       ) : (
@@ -598,7 +810,22 @@ export function Receipt({
                     guard("保存中…", () => persist({ type: "edit", job: scan.job, review: edit })),
                   )}
                 {summary && summary.total === edit.total
-                  ? button("照合して登録", () => finish(scan, edit), true)
+                  ? checking
+                    ? button(
+                        "確認済みにする",
+                        () =>
+                          guard("照合中…", async () => {
+                            try {
+                              verified(edit);
+                            } catch {
+                              warn("日時・店名・金額・税区分を確認してください。");
+                              return;
+                            }
+                            await checking(edit);
+                          }),
+                        true,
+                      )
+                    : button("照合して登録", () => finish(scan, edit), true)
                   : notice("合計・税区分を修正すると登録できます")}
               </>
             )
