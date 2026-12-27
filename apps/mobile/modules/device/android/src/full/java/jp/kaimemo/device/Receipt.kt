@@ -73,33 +73,50 @@ internal fun recognize(bitmap: Bitmap, vision: Boolean = false): Map<String,Stri
 }
 
 // Render only the selected pixels into a fresh metadata-free grayscale PNG.
-// One horizontal opaque band for IDs, in addition to four crop margins.
+// Rectangles in source coordinates (ten-thousandths), crop then opaque masks.
+// Render from the original every time, never resample a previously edited image.
 internal fun prepareReceipt(image: String, bounds: List<Int>): String {
-  require(image.length <= 600000 && bounds.size == 6 && bounds.all { it in 0..100 })
-  val (left,top,right,bottom) = bounds
-  require(left + right <= 85 && top + bottom in 1..85 && bounds[4] <= bounds[5])
+  require(image.length <= 600000 && bounds.size in 4..84 && bounds.size%4 == 0)
+  val rects = bounds.chunked(4)
+  for ((l,t,r,b) in rects) require(l in 0 until r && t in 0 until b && r<=10000 && b<=10000)
   val source = decodeReceipt(Base64.decode(image,Base64.NO_WRAP))
-  val x = source.width*left/100
-  val y = source.height*top/100
-  val crop = Bitmap.createBitmap(source,x,y,source.width*(100-left-right)/100,source.height*(100-top-bottom)/100)
-  val scale = minOf(1f,1080f / maxOf(crop.width,crop.height))
-  val w=(crop.width*scale).toInt()
-  val h=(crop.height*scale).toInt()
-  require(w >= 64 && h >= 64)
-  val bmp = Bitmap.createScaledBitmap(crop,w,h,true)
+  val (left,top,right,bottom) = rects.first()
+  val x = source.width*left/10000
+  val y = source.height*top/10000
+  val crop = Bitmap.createBitmap(source,x,y,source.width*right/10000-x,source.height*bottom/10000-y)
+  for (limit in listOf(1080,800,600,480)) {
+    val scale = minOf(1f,limit.toFloat() / maxOf(crop.width,crop.height))
+    val w=(crop.width*scale).toInt()
+    val h=(crop.height*scale).toInt()
+    require(w >= 64 && h >= 64)
+    val bmp = Bitmap.createScaledBitmap(crop,w,h,true)
+    // Round outwards and include an extra pixel for interpolation.
+    val masks = rects.drop(1).map { (l,t,r,b) ->
+      fun dx(v:Int)=(v*source.width/10000.0-x)*w/crop.width
+      fun dy(v:Int)=(v*source.height/10000.0-y)*h/crop.height
+      android.graphics.Rect(kotlin.math.floor(dx(l)).toInt()-1,kotlin.math.floor(dy(t)).toInt()-1,
+        kotlin.math.ceil(dx(r)).toInt()+1,kotlin.math.ceil(dy(b)).toInt()+1)
+    }
+    pack(bmp,masks)?.let { return it }
+  }
+  error("Image too large")
+}
+private fun pack(bmp: Bitmap,masks: List<android.graphics.Rect>):String? {
+  val w=bmp.width
+  val h=bmp.height
   val packed=ByteArrayOutputStream()
   java.util.zip.DeflaterOutputStream(packed).use { stream ->
     val row=IntArray(w)
     val bytes=ByteArray(w+1)
     for(i in 0 until h){
       bmp.getPixels(row,0,w,0,i,w,1)
-      val covered = i*100/h in bounds[4] until bounds[5]
+
       for(j in row.indices){
         val rgb=row[j]
-        bytes[j+1]=if(covered) 0 else (((android.graphics.Color.red(rgb)*3+android.graphics.Color.green(rgb)*6+android.graphics.Color.blue(rgb))/10) and 248).toByte()
+        bytes[j+1]=if(masks.any { it.contains(j,i) }) 0 else (((android.graphics.Color.red(rgb)*3+android.graphics.Color.green(rgb)*6+android.graphics.Color.blue(rgb))/10) and 248).toByte()
       }
       stream.write(bytes)
-      require(packed.size()<=320000)
+      if(packed.size()>320000) return null
     }
   }
   val output=ByteArrayOutputStream()
@@ -119,6 +136,6 @@ internal fun prepareReceipt(image: String, bounds: List<Int>): String {
   chunk("IHDR",java.nio.ByteBuffer.allocate(13).putInt(w).putInt(h).put(8.toByte()).array())
   chunk("IDAT",packed.toByteArray())
   chunk("IEND",byteArrayOf())
-  require(output.size()<=320000)
+  if(output.size()>320000) return null
   return Base64.encodeToString(output.toByteArray(),Base64.NO_WRAP)
 }

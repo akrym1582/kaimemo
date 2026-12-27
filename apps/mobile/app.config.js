@@ -5,6 +5,14 @@ const path = require("node:path");
 function demoEntry(config) {
   return withAndroidManifest(config, (cfg) => {
     const app = cfg.modResults.manifest.application[0];
+    if (process.env.EXPO_PUBLIC_MODE === "offline") {
+      // Expo Camera declares an optional Play Services barcode UI download.
+      // The trial only needs its camera and the bundled Japanese OCR model.
+      app["meta-data"] ??= [];
+      app["meta-data"].push({
+        $: { "android:name": "com.google.mlkit.vision.DEPENDENCIES", "tools:node": "remove" },
+      });
+    }
     const main = app.activity.find((a) => a.$["android:name"] === ".MainActivity");
     main["intent-filter"] = main["intent-filter"].filter((filter) =>
       filter.action.some((a) => a.$["android:name"] === "android.intent.action.MAIN"),
@@ -77,21 +85,21 @@ module.exports = () => {
     });
     origin = pins.origin;
   }
-  if (!["demo", "e2e", "dev", "manual", "preview", "regular", "local"].includes(mode))
+  if (!["offline", "demo", "e2e", "dev", "manual", "preview", "regular", "local"].includes(mode))
     throw new Error("Specify demo, manual, e2e or dev. Production builds are disabled.");
   const manual = mode === "regular" || mode === "local" || mode === "manual" || mode === "preview";
   return {
     name: mode === "regular" ? "かいメモ" : `kaimemo ${mode}`,
     slug: "kaimemo",
-    version: "0.2.0",
+    version: mode === "offline" ? "0.3.0" : "0.2.0",
     userInterfaceStyle: "automatic",
     platforms: ["android"],
     android: {
       package: `jp.kaimemo.${mode}`,
-      versionCode: 2,
+      versionCode: mode === "offline" ? 3 : 2,
       allowBackup: false,
       intentFilters:
-        mode === "demo" || manual
+        ["demo", "offline"].includes(mode) || manual
           ? []
           : [
               {
@@ -103,9 +111,9 @@ module.exports = () => {
               },
             ],
       blockedPermissions: [
-        ...(mode === "demo" || manual
+        ...(["demo", "offline"].includes(mode) || manual
           ? [
-              "CAMERA",
+              ...(mode === "offline" ? ["READ_MEDIA_VISUAL_USER_SELECTED"] : ["CAMERA"]),
               ...(manual ? ["READ_MEDIA_VISUAL_USER_SELECTED"] : ["INTERNET"]),
               "ACCESS_NETWORK_STATE",
               "ACCESS_WIFI_STATE",
@@ -120,7 +128,7 @@ module.exports = () => {
               "RECEIVE_BOOT_COMPLETED",
             ].map((p) => `android.permission.${p}`)
           : []),
-        ...(mode === "demo"
+        ...(["demo", "offline"].includes(mode)
           ? ["com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE"]
           : []),
         "android.permission.RECORD_AUDIO",
@@ -133,7 +141,7 @@ module.exports = () => {
       ...(mode === "regular" ? [releaseTrust] : []),
       ["expo-sqlite", { useSQLCipher: true }],
       ...(manual ? [demoEntry] : [["expo-camera", { recordAudioAndroid: false }]]),
-      ...(mode === "demo"
+      ...(["demo", "offline"].includes(mode)
         ? [demoEntry]
         : mode === "preview" || mode === "regular"
           ? []

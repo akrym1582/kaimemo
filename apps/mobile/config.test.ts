@@ -46,6 +46,14 @@ test("家族試用の設定不足・ID混同・不正な接続先・試験鍵は
     assert.equal(demo.android.package, "jp.kaimemo.demo");
     assert.ok(demo.android.blockedPermissions.includes("android.permission.INTERNET"));
     assert.deepEqual(demo.android.intentFilters, []);
+    process.env = { NODE_ENV: "test", EXPO_PUBLIC_MODE: "offline" };
+    const offline = app().android;
+    assert.equal(offline.package, "jp.kaimemo.offline");
+    assert.equal(offline.allowBackup, false);
+    assert.deepEqual(offline.intentFilters, []);
+    for (const perm of ["INTERNET", "ACCESS_NETWORK_STATE", "READ_MEDIA_IMAGES", "RECORD_AUDIO"])
+      assert.ok(offline.blockedPermissions.includes(`android.permission.${perm}`));
+    assert.ok(!offline.blockedPermissions.includes("android.permission.CAMERA"));
     process.env = { NODE_ENV: "test", EXPO_PUBLIC_MODE: "production" };
     assert.throws(() => app());
   } finally {

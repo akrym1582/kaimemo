@@ -8,9 +8,11 @@ const receiver = requireNativeModule<{
   addListener(event: "onShare", fn: () => void): { remove: () => void };
 }>("KaimemoDevice");
 export function useShare() {
-  const [version, set] = useState(() => (mode === "demo" ? 0 : receiver.shareVersion()));
+  const [version, set] = useState(() =>
+    mode === "demo" || mode === "offline" ? 0 : receiver.shareVersion(),
+  );
   useEffect(() => {
-    if (mode === "demo") return;
+    if (mode === "demo" || mode === "offline") return;
     const check = () => set(receiver.shareVersion());
     const listener = receiver.addListener("onShare", check);
     const app = AppState.addEventListener("change", (s) => {

@@ -1,7 +1,7 @@
 const { getDefaultConfig } = require("expo/metro-config");
 const config = getDefaultConfig(__dirname);
 config.cacheVersion = [config.cacheVersion, process.env.EXPO_PUBLIC_MODE].join("-");
-if (process.env.EXPO_PUBLIC_MODE === "demo") {
+if (["demo", "offline"].includes(process.env.EXPO_PUBLIC_MODE)) {
   config.resolver.resolveRequest = (ctx, name, platform) => {
     const local = require("node:path").dirname(ctx.originModulePath) === __dirname;
     const replacement =

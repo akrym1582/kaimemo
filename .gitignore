@@ -165,3 +165,4 @@ preview/
 *.jks
 *.keystore
 .dev.vars*
+apps/mobile/modules/device/android/build/

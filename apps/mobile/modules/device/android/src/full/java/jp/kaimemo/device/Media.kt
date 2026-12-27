@@ -99,11 +99,17 @@ fun ModuleDefinitionBuilder.media(device: DeviceModule) {
     }
     AsyncFunction("sampleAsset") Coroutine { flyer: Boolean ->
       val context = requireNotNull(device.appContext.reactContext)
-      require(context.packageName == "jp.kaimemo.demo")
+      require(context.packageName == "jp.kaimemo.demo" || (flyer && context.packageName == "jp.kaimemo.offline"))
       withContext(Dispatchers.IO) {
         val name = if (flyer) "Flyer.png" else "Receipt.png"
         val data = context.assets.open(name).use { it.readBytes() }
         android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP)
+      }
+    }
+    AsyncFunction("readPrepared") Coroutine { png: String ->
+      withContext(Dispatchers.IO) {
+        require(png.length <= 426668)
+        recognize(decodeReceipt(android.util.Base64.decode(png,android.util.Base64.NO_WRAP))).getValue("raw")
       }
     }
     AsyncFunction("prepareReceipt") Coroutine { image: String, bounds: List<Int> ->

@@ -18,7 +18,7 @@ export type Draft = z.infer<typeof draftSchema>;
 export type BatchEdit =
   | { type: "append"; scan: Scan }
   | { type: "cancelDraft" | "failed" | "uncheck"; job: string }
-  | { type: "replace"; job: string; next: string; corrected?: string }
+  | { type: "replace"; job: string; next: string; corrected?: string; preparedText?: string }
   | { type: "candidate" | "amend" | "check"; job: string; review: Candidate }
   | { type: "register"; jobs: string[] };
 
@@ -106,6 +106,11 @@ export function editBatch(book: Book, edit: BatchEdit) {
     d.state = "review";
   } else if (edit.type === "replace") {
     if (d.review || drafts.some((r) => r.job === edit.next)) throw Error("Stale job");
+    if (edit.preparedText !== undefined) {
+      if (!d.vision) throw Error("Unexpected image");
+      d.raw = edit.preparedText;
+      d.vision = false;
+    }
     d.job = edit.next;
     d.corrected = edit.corrected ?? d.corrected;
     d.state = "waiting";

@@ -52,7 +52,7 @@ const numeric = (s: string) =>
   /^\d+$/.test(s.normalize("NFKC")) ? Number(s.normalize("NFKC")) : NaN;
 type Props = { family: string | null; name: string; start: boolean; close: () => void };
 export function Ledger({ family, name, start, close }: Props) {
-  const demo = mode === "demo";
+  const demo = mode === "demo" || mode === "offline";
   const incoming = useShare();
   const dark = useColorScheme() === "dark";
   const ink = dark ? "#EDF4FF" : "#132848",
@@ -371,7 +371,9 @@ export function Ledger({ family, name, start, close }: Props) {
               ? "手入力"
               : demo && tab !== "ホーム"
                 ? tab === "取込"
-                  ? copy.intake
+                  ? mode === "offline"
+                    ? "取込"
+                    : copy.intake
                   : tab === "履歴"
                     ? "商品別価格"
                     : name
@@ -380,28 +382,33 @@ export function Ledger({ family, name, start, close }: Props) {
           {demo && !draft && !existing
             ? tab === "ホーム" &&
               action(
-                copy.reset,
+                mode === "offline" ? "全件削除" : copy.reset,
                 () =>
-                  ask(copy.resetConfirm, async () => {
-                    if (lock.current) return;
-                    saving(true);
-                    lock.current = true;
-                    try {
-                      await worker.submit(false, undefined, undefined, "resetDemo");
-                      select(tokyoMonth(new Date()));
-                      search("");
-                      itemName("");
-                      quantity("1");
-                      view(undefined);
-                      go("ホーム");
-                      scroll.current?.scrollTo({ y: 0 });
-                    } catch {
-                      Alert.alert("削除できません");
-                    } finally {
-                      lock.current = false;
-                      saving(false);
-                    }
-                  }),
+                  ask(
+                    mode === "offline"
+                      ? "この端末の記録・下書き・原本をすべて削除します"
+                      : copy.resetConfirm,
+                    async () => {
+                      if (lock.current) return;
+                      saving(true);
+                      lock.current = true;
+                      try {
+                        await worker.submit(false, undefined, undefined, "resetDemo");
+                        select(tokyoMonth(new Date()));
+                        search("");
+                        itemName("");
+                        quantity("1");
+                        view(undefined);
+                        go("ホーム");
+                        scroll.current?.scrollTo({ y: 0 });
+                      } catch {
+                        Alert.alert("削除できません");
+                      } finally {
+                        lock.current = false;
+                        saving(false);
+                      }
+                    },
+                  ),
                 "danger",
               )
             : action(
@@ -422,7 +429,15 @@ export function Ledger({ family, name, start, close }: Props) {
           note(blocked)
         ) : (
           <>
-            {note(family ? `記録先　${name} ・ ${copy.shared}` : demo ? copy.demo : copy.practice)}
+            {note(
+              family
+                ? `記録先　${name} ・ ${copy.shared}`
+                : mode === "offline"
+                  ? "端末のみ ・ 同期なし ・ AI 無効"
+                  : demo
+                    ? copy.demo
+                    : copy.practice,
+            )}
             {!book && note(error ? "暗号化を確認できません。保存を停止しました" : "読み込み中…")}
             {book && family && (
               <View style={rowStyle}>
@@ -549,7 +564,10 @@ export function Ledger({ family, name, start, close }: Props) {
                     !cameraStart &&
                     !book.scan &&
                     action("チラシを取り込む", () => go("特売"))}
-                  {demo && tab === "取込" && !book.scan && action(copy.flyer, () => go("特売"))}
+                  {mode === "demo" &&
+                    tab === "取込" &&
+                    !book.scan &&
+                    action(copy.flyer, () => go("特売"))}
                   {tab === "取込" && (
                     <Receipt
                       key={book.scan?.job ?? "empty"}
@@ -592,7 +610,11 @@ export function Ledger({ family, name, start, close }: Props) {
                       {demo && (
                         <View style={rowStyle}>
                           {action(
-                            book.scan || book.batch?.length ? "未確定のレシート" : copy.receipt,
+                            book.scan || book.batch?.length
+                              ? "未確定のレシート"
+                              : mode === "offline"
+                                ? "レシート取込"
+                                : copy.receipt,
                             () => go("取込"),
                           )}
                           {action(copy.flyer, () => go("特売"))}
@@ -628,7 +650,7 @@ export function Ledger({ family, name, start, close }: Props) {
                               <Text style={title}>
                                 {v.shop}　{money(amount(v))}
                               </Text>
-                              {demo &&
+                              {mode === "demo" &&
                                 note(
                                   id === seedId
                                     ? copy.sample
@@ -754,7 +776,8 @@ export function Ledger({ family, name, start, close }: Props) {
                         .map((l) => (
                           <View key={l.lineId} style={card}>
                             <Text style={title}>{l.name}</Text>
-                            {demo && note(l.id === seedId ? copy.sample : copy.practiceLabel)}
+                            {mode === "demo" &&
+                              note(l.id === seedId ? copy.sample : copy.practiceLabel)}
                             {note(`${l.date} ・ ${l.shop}　${money(l.yen)}`)}
                             {note(
                               (l.unit === "個" ? "1" : "100") +
@@ -791,7 +814,7 @@ export function Ledger({ family, name, start, close }: Props) {
                                 {action(v.done ? "元に戻す" : "完了", () =>
                                   save(id, version, { ...v, done: !v.done }),
                                 )}
-                                {demo &&
+                                {mode === "demo" &&
                                   action(
                                     "リストから削除",
                                     () =>

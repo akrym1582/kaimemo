@@ -5,7 +5,9 @@ plugins {
 group = 'jp.kaimemo.device'
 version = '1.0.0'
 def manualOnly = System.getenv('EXPO_PUBLIC_MODE') in ['manual', 'preview', 'regular', 'local']
+def offlineMode = System.getenv('EXPO_PUBLIC_MODE') == 'offline'
 android {
+  if (offlineMode) sourceSets.main.java.setSrcDirs(['src/offline/java'])
   sourceSets.main.java.srcDir(manualOnly ? 'src/manual/java' : 'src/full/java')
   namespace "jp.kaimemo.device"
   defaultConfig {
@@ -18,7 +20,9 @@ dependencies {
     implementation "com.google.mlkit:text-recognition-japanese:16.0.1"
     implementation "androidx.exifinterface:exifinterface:1.4.1"
   }
+  if (!offlineMode) {
   implementation 'androidx.credentials:credentials:1.5.0'
   implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
   implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+  }
 }

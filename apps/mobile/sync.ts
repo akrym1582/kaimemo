@@ -36,16 +36,21 @@ export function synchronizer(
         publish();
       }
       if (edit === "resetDemo") {
-        if (mode !== "demo" || family) throw Error("Not a demo");
-        book.rows = samples();
+        if ((mode !== "demo" && mode !== "offline") || family) throw Error("Not a demo");
+        book.rows = mode === "offline" ? [] : samples();
+        delete book.batch;
         delete book.scan;
         delete book.flyer;
         delete book.source;
         delete book.originals;
       } else if (edit && "removeItem" in edit) {
-        if (mode !== "demo" || family) throw Error("Not a demo");
+        if ((mode !== "demo" && mode !== "offline") || family) throw Error("Not a demo");
         book.rows = book.rows.filter((r) => r.value.kind !== "item" || r.id !== edit.removeItem);
       } else if (edit) updateScan(book, edit);
+      if (!family && mode === "offline" && book.queue.length) {
+        book.rows = overlay(book.rows, book.queue);
+        book.queue = [];
+      }
       if (job && change) confirmScan(book, change, job);
       if (resolve) book.conflicts = book.conflicts.filter((c) => c.op !== resolve);
       if (change) {

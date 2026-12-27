@@ -78,3 +78,41 @@ test("原本は端末スコープに10件まで、初回候補を保持し削除
   assert.equal(book.originals?.length, 0);
   assert.equal(book.queue.length, 11);
 });
+
+test("加工画像の端末 OCR を原本と分け、再読込後に訂正しても原文を残す", () => {
+  for (const many of [true, false]) {
+    const book: Book = { rows: [], queue: [], conflicts: [] };
+    const job = crypto.randomUUID(),
+      next = crypto.randomUUID();
+    const scan = {
+      job,
+      id: crypto.randomUUID(),
+      expires: Date.now() + 10000,
+      image: "synthetic",
+      raw: "",
+      vision: true,
+    };
+    updateScan(
+      book,
+      many ? { type: "batch", edit: { type: "append", scan } } : { type: "new", scan },
+    );
+    const read = (job: string, next: string, preparedText?: string, corrected?: string) => {
+      const fields = { job, next, preparedText, corrected };
+      updateScan(
+        book,
+        many
+          ? { type: "batch", edit: { type: "replace", ...fields } }
+          : { type: "retry", ...fields },
+      );
+    };
+    read(job, next, "合計600円");
+    assert.throws(() => read(job, crypto.randomUUID(), "stale"));
+    assert.throws(() => read(next, crypto.randomUUID(), "overwrite"));
+    read(next, crypto.randomUUID(), undefined, "合計700円");
+    const saved = JSON.parse(JSON.stringify(many ? book.batch?.[0] : book.scan));
+    assert.equal(saved.image, "synthetic");
+    assert.equal(saved.raw, "合計600円");
+    assert.equal(saved.corrected, "合計700円");
+    assert.equal(saved.vision, false);
+  }
+});

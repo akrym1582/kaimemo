@@ -111,10 +111,14 @@ jobs:
             adb shell settings put global "$scale" 0
           done
           sleep 25
-      - name: Smoke-test demo using disposable test build on PR
+      - name: Smoke-test demo and offline OCR with touch redaction on PR
         if: github.event_name == 'pull_request'
         run: |
           bash scripts/e2e.sh demo
+          adb shell cmd connectivity airplane-mode disable
+          adb shell svc wifi enable
+          bash scripts/build.sh offline-test
+          bash scripts/e2e.sh offline
           adb shell cmd connectivity airplane-mode disable
           adb shell svc wifi enable
           bash scripts/build.sh e2e
@@ -132,6 +136,13 @@ jobs:
         run: |
           pnpm --filter @kaimemo/api exec wrangler deploy --dry-run --config wrangler.regular.jsonc
           node scripts/regular-build.mjs --apk
+      - name: Offline camera, touch redaction and real ML Kit without Internet permission
+        if: github.event_name != 'pull_request'
+        run: |
+          bash scripts/build.sh offline-test
+          bash scripts/e2e.sh offline
+          adb shell cmd connectivity airplane-mode disable
+          adb shell svc wifi enable
       - name: Sign and smoke-test offline demo
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |

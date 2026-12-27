@@ -1,0 +1,55 @@
+appId: jp.kaimemo.offline
+---
+- launchApp
+- extendedWaitUntil:
+    visible: レシート取込
+    timeout: 30000
+- assertVisible: "端末のみ.*AI 無効"
+- takeScreenshot: photo-home
+- tapOn: レシート取込
+- tapOn: レシートを撮る
+- extendedWaitUntil:
+    visible: 撮影する
+    timeout: 20000
+- takeScreenshot: photo-camera
+- tapOn: 撮影する
+- extendedWaitUntil:
+    visible: 原画像・OCR原文を見る
+    timeout: 50000
+- takeScreenshot: photo-shot
+- scrollUntilVisible:
+    element: 原画像と候補を破棄
+- tapOn: 原画像と候補を破棄
+- tapOn: "^破棄$"
+- extendedWaitUntil:
+    visible: 画像を選択
+    timeout: 20000
+- scrollUntilVisible:
+    element: OCR 設定 ・ 端末
+- tapOn: OCR 設定 ・ 端末
+- scrollUntilVisible:
+    element: 画像を確認してから OCR
+- takeScreenshot: photo-method
+- tapOn: 画像を確認してから OCR
+- scrollUntilVisible:
+    element: OCR 設定 ・ 画像
+- tapOn: 画像を選択
+- extendedWaitUntil:
+    visible: ".*Vision.*"
+    timeout: 15000
+- takeScreenshot: photo-picker
+- tapOn:
+    point: "15%,33%"
+- extendedWaitUntil:
+    visible: "仕上がり確認.*送信なし"
+    timeout: 30000
+- scrollUntilVisible:
+    element: 画像を拡大
+- takeScreenshot: photo-original
+- scrollUntilVisible:
+    element: 切り抜き・黒塗り（任意）
+- tapOn: 切り抜き・黒塗り（任意）
+- extendedWaitUntil:
+    visible: 加工する写真
+    timeout: 15000
+- takeScreenshot: photo-editor

@@ -25,23 +25,21 @@ appId: jp.kaimemo.e2e
 - tapOn:
     point: "15%,33%"
 - extendedWaitUntil:
-    visible: 画像の切り抜きと黒塗り
+    visible: 送信する画像
     timeout: 30000
+- scrollUntilVisible:
+    element: 画像を拡大
 - takeScreenshot: luna-original
 - scrollUntilVisible:
-    element:
-      id: crop-5
-- tapOn:
-    id: crop-5
-- eraseText: 4
-- inputText: "3"
-- hideKeyboard
-- scrollUntilVisible:
-    element: 送信画像を作る
-- takeScreenshot: luna-mask
-- tapOn: 送信画像を作る
+    element: 切り抜き・黒塗り（任意）
+- tapOn: 切り抜き・黒塗り（任意）
 - extendedWaitUntil:
-    visible: 送信する画像
+    visible: 加工する写真
+    timeout: 15000
+- takeScreenshot: luna-mask
+- tapOn: 仕上がりを確認
+- extendedWaitUntil:
+    visible: 画像を拡大
     timeout: 30000
 - takeScreenshot: luna-preview
 - scrollUntilVisible:
