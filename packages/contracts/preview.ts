@@ -10,7 +10,7 @@ export const proposal = z
     package: z.literal("jp.kaimemo.preview"),
     origin: z
       .string()
-      .regex(/^https:\/\/kaimemo-preview\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$/),
+      .regex(/^https:\/\/kaimemo\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$/),
     android: client,
     web: client,
     sha1: z.string().regex(/^[A-F0-9]{40}$/),

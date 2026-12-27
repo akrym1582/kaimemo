@@ -6,7 +6,7 @@ import pilot, { permitted } from "./pilot";
 test("pilot template stays closed without independent approval and rejects local or extra bindings", async () => {
   const pins = {
     package: "jp.kaimemo.preview" as const,
-    origin: "https://kaimemo-preview.synthetic.workers.dev",
+    origin: "https://kaimemo.synthetic.workers.dev",
     sha1: "A".repeat(40),
     sha256: "B".repeat(64),
     android: "123456-android.apps.googleusercontent.com",
@@ -25,6 +25,7 @@ test("pilot template stays closed without independent approval and rejects local
   for (const path of [
     "https://127.0.0.1:8787",
     url.replace("https", "http"),
+    url.replace("synthetic", "other"),
     url.replace(".dev", ".dev.example.org"),
   ])
     assert.ok(!permitted(path, env, pins));

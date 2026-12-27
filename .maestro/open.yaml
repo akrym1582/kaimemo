@@ -1,9 +1,15 @@
 appId: ${APP_ID}
 ---
 - tapOn: 家族の家計簿を開く
+# The first local read can show 0 while SWR is waiting for a retry.
+# Require a completed sync before checking the seeded amount and disconnecting.
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 35000
 - extendedWaitUntil:
     visible: "1,200 円"
     timeout: 15000
+- assertVisible: 同期済み
 - takeScreenshot: ledger
 - runFlow:
     when:

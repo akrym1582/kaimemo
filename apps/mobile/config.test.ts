@@ -8,7 +8,7 @@ const app = load("./app.config.js");
 const proposed = {
   EXPO_PUBLIC_MODE: "preview",
   PREVIEW_APPLICATION_ID: "jp.kaimemo.preview",
-  PREVIEW_ORIGIN: "https://kaimemo-preview.synthetic.workers.dev",
+  PREVIEW_ORIGIN: "https://kaimemo.synthetic.workers.dev",
   PREVIEW_ANDROID_CLIENT: "123456-fakeandroid.apps.googleusercontent.com",
   PREVIEW_WEB_CLIENT: "123456-fakeweb.apps.googleusercontent.com",
   PREVIEW_CERT_SHA1: "A".repeat(40),
@@ -24,7 +24,11 @@ test("家族試用の設定不足・ID混同・不正な接続先・試験鍵は
     { PREVIEW_APPLICATION_ID: "jp.kaimemo.demo" },
     { PREVIEW_ORIGIN: "https://127.0.0.1:8787" },
     { PREVIEW_ORIGIN: `${proposed.PREVIEW_ORIGIN}.evil.test` },
-    { PREVIEW_ORIGIN: "http://kaimemo-preview.synthetic.workers.dev" },
+    { PREVIEW_ORIGIN: "http://kaimemo.synthetic.workers.dev" },
+    { PREVIEW_ORIGIN: "https://kaimemo-preview.synthetic.workers.dev" },
+    { PREVIEW_ORIGIN: "https://other.synthetic.workers.dev" },
+    { PREVIEW_ORIGIN: "https://kaimemo.nested.synthetic.workers.dev" },
+    { PREVIEW_ORIGIN: "https://kaimemo.synthetic.workers.dev:8443" },
     { PREVIEW_WEB_CLIENT: proposed.PREVIEW_ANDROID_CLIENT },
     { PREVIEW_CERT_SHA1: "short" },
     { LOCAL_TEST_JWK: "synthetic" },
@@ -61,13 +65,13 @@ test("承認記録と Android・Worker の一致を必須にする", () => {
   assert.equal(checkPins(pins, pins, worker).issuer, pins.origin);
   assert.throws(() => checkPins(null, pins, worker));
   for (const override of [
-    { origin: "https://kaimemo-preview.other.workers.dev" },
+    { origin: "https://kaimemo.other.workers.dev" },
     { sha256: "C".repeat(64) },
     { android: "123456-other.apps.googleusercontent.com" },
   ])
     assert.throws(() => checkPins(pins, { ...pins, ...override }, worker));
   for (const override of [
-    { origin: "https://kaimemo-preview.other.workers.dev" },
+    { origin: "https://kaimemo.other.workers.dev" },
     { GOOGLE_CLIENT_ID: pins.android },
     { LOCAL_TEST_JWK: "test" },
   ])

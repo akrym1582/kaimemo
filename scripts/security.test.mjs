@@ -39,7 +39,7 @@ test("DPoP binding and replay, refresh rotation, key loss and remote revocation"
     { jti },
     { htm: "PUT" },
     { htu: `${origin}/other` },
-    { htu: "https://kaimemo-preview.synthetic.workers.dev/v1/me" },
+    { htu: "https://kaimemo.synthetic.workers.dev/v1/me" },
     { iat: 0 },
     { ath: "wrong" },
   ])
