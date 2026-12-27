@@ -124,6 +124,14 @@ jobs:
         run: |
           bash scripts/build.sh manual
           bash scripts/e2e.sh manual
+      - name: Standalone family selection with local credentials
+        run: |
+          bash scripts/build.sh local
+          bash scripts/e2e.sh local
+      - name: Inspect isolated unsigned ARM64 with synthetic approval
+        run: |
+          pnpm --filter @kaimemo/api exec wrangler deploy --dry-run --config wrangler.regular.jsonc
+          node scripts/regular-build.mjs --apk
       - name: Sign and smoke-test offline demo
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |

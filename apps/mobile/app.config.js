@@ -12,6 +12,26 @@ function demoEntry(config) {
     return cfg;
   });
 }
+function releaseTrust(config) {
+  withAndroidManifest(config, (cfg) => {
+    const attrs = cfg.modResults.manifest.application[0].$;
+    attrs["android:usesCleartextTraffic"] = "false";
+    attrs["android:networkSecurityConfig"] = "@xml/regular_network";
+    return cfg;
+  });
+  return withDangerousMod(config, [
+    "android",
+    async (cfg) => {
+      const dir = path.join(cfg.modRequest.platformProjectRoot, "app/src/main/res/xml");
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, "regular_network.xml"),
+        '<network-security-config><base-config cleartextTrafficPermitted="false"><trust-anchors><certificates src="system" /></trust-anchors></base-config></network-security-config>',
+      );
+      return cfg;
+    },
+  ]);
+}
 function localTrust(config) {
   withAndroidManifest(config, (cfg) => {
     cfg.modResults.manifest.application[0].$["android:networkSecurityConfig"] =
@@ -44,6 +64,7 @@ function localTrust(config) {
 module.exports = () => {
   const mode = process.env.EXPO_PUBLIC_MODE;
   let origin;
+  if (mode === "regular") origin = require("./regular-config.cjs")(process.env).origin;
   if (mode === "preview") {
     const { pins } = require("./preview-config.cjs")(process.env);
     const approved = require("../../packages/contracts/approval.ts").approvedPilot();
@@ -56,11 +77,11 @@ module.exports = () => {
     });
     origin = pins.origin;
   }
-  if (!["demo", "e2e", "dev", "manual", "preview"].includes(mode))
+  if (!["demo", "e2e", "dev", "manual", "preview", "regular", "local"].includes(mode))
     throw new Error("Specify demo, manual, e2e or dev. Production builds are disabled.");
-  const manual = mode === "manual" || mode === "preview";
+  const manual = mode === "regular" || mode === "local" || mode === "manual" || mode === "preview";
   return {
-    name: `kaimemo ${mode}`,
+    name: mode === "regular" ? "かいメモ" : `kaimemo ${mode}`,
     slug: "kaimemo",
     version: "0.2.0",
     userInterfaceStyle: "automatic",
@@ -109,9 +130,14 @@ module.exports = () => {
     },
     plugins: [
       "expo-secure-store",
+      ...(mode === "regular" ? [releaseTrust] : []),
       ["expo-sqlite", { useSQLCipher: true }],
       ...(manual ? [demoEntry] : [["expo-camera", { recordAudioAndroid: false }]]),
-      ...(mode === "demo" ? [demoEntry] : mode === "preview" ? [] : [localTrust]),
+      ...(mode === "demo"
+        ? [demoEntry]
+        : mode === "preview" || mode === "regular"
+          ? []
+          : [localTrust]),
       ...(manual ? [[require("./fixed-network.cjs"), { origin }]] : []),
       ...(mode === "dev" ? ["expo-dev-client"] : []),
     ],

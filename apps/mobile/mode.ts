@@ -3,6 +3,10 @@ import { applicationId } from "expo-application";
 // Always select the installed APK, even if a bundler reuses a previous transform.
 function installedMode() {
   switch (applicationId) {
+    case "jp.kaimemo.local":
+      return "local";
+    case "jp.kaimemo.regular":
+      return "regular";
     case "jp.kaimemo.preview":
       return "preview";
     case "jp.kaimemo.manual":
@@ -18,4 +22,5 @@ function installedMode() {
   }
 }
 export const mode = installedMode();
-export const manualOnly = mode === "manual" || mode === "preview";
+export const standalone = mode === "regular" || mode === "local";
+export const manualOnly = standalone || mode === "manual" || mode === "preview";

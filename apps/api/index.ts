@@ -19,6 +19,17 @@ export const app = new Hono()
     if (url.origin !== origin) return c.notFound();
     await next();
   })
+  // Loopback entry only. Both ports are reachable to the isolated Android test client.
+  .on(["GET", "POST"], "/network-check/:code", async (c) => {
+    const code = c.req.param("code");
+    if (
+      (code !== "302" && code !== "307") ||
+      c.req.header("DPoP") !== "fixture-only" ||
+      (c.req.method === "POST" && (await c.req.text()) !== "fixture-only")
+    )
+      return c.notFound();
+    return c.redirect("https://127.0.0.1:8788/redirect-trap", code === "302" ? 302 : 307);
+  })
   .get("/health", (c) => c.json({ ok: true }))
   .get("/history", (c) =>
     c.json(

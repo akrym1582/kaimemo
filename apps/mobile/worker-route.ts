@@ -1,0 +1,34 @@
+// A literal base is supplied by the approved issuer module, never a form or deep link.
+const routes = {
+  GET: /^\/v1\/(me|families\/[a-f0-9-]{36}\/(members|registration|changes))$/,
+  POST: /^\/(auth\/(challenge|google|refresh)|v1\/(logout|inspect|accept|families(\/[a-f0-9-]{36}\/(invite|leave|operations))?))$/,
+  PUT: /^\/v1\/families\/[a-f0-9-]{36}\/registration$/,
+  DELETE: /^\/v1\/(devices\/[a-f0-9-]{36}|families\/[a-f0-9-]{36}\/(remove|members\/[\w-]{43}))$/,
+};
+export function workerRoute(origin: string, method: string, path: string) {
+  if (
+    !/^https:\/\/kaimemo-regular\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$/.test(
+      origin,
+    ) ||
+    !Object.hasOwn(routes, method) ||
+    !routes[method as keyof typeof routes].test(path)
+  )
+    throw Error("Unsupported Worker route");
+  return origin + path;
+}
+export async function workerRequest(
+  origin: string,
+  path: string,
+  options: RequestInit & { method: string },
+  send = fetch,
+) {
+  const target = workerRoute(origin, options.method, path);
+  const response = await send(target, { ...options, redirect: "error" });
+  if (
+    (response.status >= 300 && response.status < 400) ||
+    response.redirected ||
+    (response.url && response.url !== target)
+  )
+    throw Error("Unexpected Worker response");
+  return response;
+}

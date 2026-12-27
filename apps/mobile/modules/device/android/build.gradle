@@ -4,7 +4,7 @@ plugins {
 }
 group = 'jp.kaimemo.device'
 version = '1.0.0'
-def manualOnly = System.getenv('EXPO_PUBLIC_MODE') in ['manual', 'preview']
+def manualOnly = System.getenv('EXPO_PUBLIC_MODE') in ['manual', 'preview', 'regular', 'local']
 android {
   sourceSets.main.java.srcDir(manualOnly ? 'src/manual/java' : 'src/full/java')
   namespace "jp.kaimemo.device"

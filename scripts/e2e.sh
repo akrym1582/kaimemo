@@ -38,8 +38,8 @@ adb shell wm size > "$out/device.txt"
 adb shell wm density >> "$out/device.txt"
 sleep 5
 if [[ $mode == manual ]];then export MANUAL_TEST=yes;fi
-if [[ $mode == e2e ]]; then export REGULAR_TEST=yes; fi
-if [[ $mode == e2e || $mode == manual ]]; then
+if [[ $mode == e2e || $mode == local ]]; then export REGULAR_TEST=yes; fi
+if [[ $mode == e2e || $mode == manual || $mode == local ]]; then
  # Verify the device settings after the preceding demo on PR runs.
  test "$(adb shell settings get system font_scale)" = 1.0
  if grep -q 'Override size' "$out/device.txt";then exit 1;fi
@@ -102,6 +102,24 @@ if [[ $mode == demo ]];then
  if(b.length!==16||b.toString().startsWith("SQLite format 3"))process.exit(1)
  console.log("Encrypted database header check passed")' > database-check.txt
  for image in home demo-entry review raw saved history offer price list dark restored deleted reset;do test -s "$image.png";done
+ exit 0
+fi
+if [[ $mode == local ]];then
+ run_flow regular-home
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/revoke.mjs"
+ run_flow regular-denied
+ # The separate HTTPS receiver saw a control from Android. Neither body nor headers may follow.
+ {
+   echo "control $(grep -cx control "$state/issuer.log" || true)"
+   echo "trap $(grep -cx trap "$state/issuer.log" || true)"
+   grep -Eo '(GET|POST) /network-check/(302|307) (302|307)' "$state/worker.log"
+ } > redirect-check.txt
+ grep -qx "control 1" redirect-check.txt
+ grep -qx "trap 0" redirect-check.txt
+ for method in GET POST; do
+   for code in 302 307; do grep -qx "$method /network-check/$code $code" redirect-check.txt; done
+ done
+ for image in consent single last expired; do test -s "$image.png"; done
  exit 0
 fi
 if [[ $mode == manual ]];then

@@ -20,6 +20,11 @@ createServer(
     // End each fixture connection explicitly. Never retry a login or a nonce here.
     res.setHeader("Connection", "close");
     res.on("finish", () => console.log("fixture status", res.statusCode));
+    if (req.url === "/probe-reachable" || req.url === "/redirect-trap") {
+      console.log(req.url === "/probe-reachable" ? "control" : "trap");
+      res.writeHead(204).end();
+      return;
+    }
     try {
       let body = "";
       for await (const part of req) body += part;
