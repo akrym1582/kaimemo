@@ -90,6 +90,13 @@ if (process.argv[2] === "receipt") {
   assert.equal(saved.length, 3);
   assert.deepEqual(saved.map((r) => r.value.receipt.time).sort(), ["09:32", "11:32", "12:32"]);
   assert.ok(saved.every((r) => r.value.receipt.total === 600));
+  for (const row of saved) {
+    assert.equal(row.value.receipt.lines[0].discount, 20);
+    assert.deepEqual(
+      row.value.lines.map((l) => l.yen),
+      [380, 220],
+    );
+  }
   console.log("Three independent receipts including both selected photos");
 } else if (process.argv[2] === "flyer") {
   assert.equal(

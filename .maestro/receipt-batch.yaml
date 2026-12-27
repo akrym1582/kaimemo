@@ -51,6 +51,27 @@ appId: jp.kaimemo.e2e
 - takeScreenshot: batch-ready
 - tapOn:
     id: review-0
+# ML Kit can omit the discount. Never accept 620 or change the printed total.
+- extendedWaitUntil:
+    visible: "合計一致.*600円|要確認 ・ 合計不一致.*620円"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "要確認 ・ 合計不一致.*620円"
+    commands:
+      - takeScreenshot: batch-discrepancy
+      - scrollUntilVisible:
+          element:
+            id: discount0
+      - tapOn:
+          id: discount0
+      - eraseText: 6
+      - inputText: "20"
+      - hideKeyboard
+      - scrollUntilVisible:
+          direction: UP
+          element: "合計一致.*600円"
+      - takeScreenshot: batch-corrected
 - assertVisible: "合計一致.*600円"
 - scrollUntilVisible:
     element: 確認済みにする
@@ -64,6 +85,27 @@ appId: jp.kaimemo.e2e
       id: review-1
 - tapOn:
     id: review-1
+# ML Kit can omit the discount. Never accept 620 or change the printed total.
+- extendedWaitUntil:
+    visible: "合計一致.*600円|要確認 ・ 合計不一致.*620円"
+    timeout: 15000
+- runFlow:
+    when:
+      visible: "要確認 ・ 合計不一致.*620円"
+    commands:
+      - takeScreenshot: batch-discrepancy
+      - scrollUntilVisible:
+          element:
+            id: discount0
+      - tapOn:
+          id: discount0
+      - eraseText: 6
+      - inputText: "20"
+      - hideKeyboard
+      - scrollUntilVisible:
+          direction: UP
+          element: "合計一致.*600円"
+      - takeScreenshot: batch-corrected
 - assertVisible: "合計一致.*600円"
 - scrollUntilVisible:
     element: 確認済みにする
@@ -72,7 +114,7 @@ appId: jp.kaimemo.e2e
     visible: 確認済みの2件を登録
     timeout: 15000
 - tapOn: 確認済みの2件を登録
-- assertVisible: ".*合計 1200円.*"
+- assertVisible: "(?s).*合計 1200円.*"
 - takeScreenshot: batch-confirm
 - tapOn: 確定する
 - extendedWaitUntil:

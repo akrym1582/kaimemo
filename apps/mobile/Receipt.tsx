@@ -33,7 +33,7 @@ type Props = {
   scan?: Scan;
   batch?: Draft[];
   registered?: (date: string) => void;
-  checking?: (review: Candidate) => void;
+  checking?: (review: Candidate) => Promise<void>;
   back?: () => void;
   manual: () => void;
   persist: (edit: EditScan) => Promise<void>;
@@ -402,7 +402,10 @@ function Reader({
               Alert.alert(
                 "登録前の確認",
                 selected
-                  .map((d) => `${d.review?.date}　${d.review?.shop}　${d.review?.total}円`)
+                  .map(
+                    (d) =>
+                      `${d.review?.date} ${d.review?.time}　${d.review?.shop}　${d.review?.total}円`,
+                  )
                   .join("\n") +
                   "\n合計 " +
                   total +
@@ -467,11 +470,14 @@ function Reader({
             {note(`${i + 1}枚目 ・ ${labels[d.state]}`, true)}
             {note(
               d.review
-                ? `${d.review.date}　${d.review.shop}　${d.review.total ?? "未読"}円`
+                ? `${d.review.date} ${d.review.time}　${d.review.shop}　${d.review.total ?? "未読"}円`
                 : redact(d.corrected ?? d.raw)
                     .slice(0, 2)
                     .join("　") || "文字なし ・ 訂正してください",
             )}
+            {d.review &&
+              calculate(d.review.lines)?.total !== d.review.total &&
+              notice("合計が合いません。値引き・税を確認してください。")}
             {button(
               "開いて照合",
               () => {

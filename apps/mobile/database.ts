@@ -132,14 +132,14 @@ export async function bookFile(family: string | null) {
       "SELECT body FROM originals ORDER BY rowid DESC",
     );
     book.originals = stored.map((o) => scanSchema.parse(JSON.parse(o.body)));
-    const pending = await db.getAllAsync<{ body: string }>(
-      "SELECT body FROM receipt_drafts ORDER BY rowid",
+    const pending = await db.getAllAsync<{ id: string; body: string }>(
+      "SELECT id,body FROM receipt_drafts ORDER BY rowid",
     );
     book.batch = z
       .array(draftSchema)
       .max(limit)
       .parse(pending.map((r) => JSON.parse(r.body)));
-    let priorJobs = pending.map((r) => r.body);
+    let priorJobs = new Map(pending.map((r) => [r.id, r.body]));
     const previous = new Set(book.originals.map((o) => o.id));
     return {
       book,
@@ -147,18 +147,24 @@ export async function bookFile(family: string | null) {
         const originals = book.originals ?? [];
         const current = new Set(originals.map((o) => o.id));
         if (current.size > limit) throw new StorageUnavailable();
-        const jobs = z
-          .array(draftSchema)
-          .max(limit)
-          .parse(book.batch ?? [])
-          .map((d) => JSON.stringify(d));
+        const jobs = new Map(
+          z
+            .array(draftSchema)
+            .max(limit)
+            .parse(book.batch ?? [])
+            .map((d) => [d.id, JSON.stringify(d)]),
+        );
         await db.withTransactionAsync(async () => {
           // One bounded row per photo, in the same transaction as the outbox.
-          if (jobs.length !== priorJobs.length || jobs.some((j, i) => j !== priorJobs[i])) {
-            await db.runAsync("DELETE FROM receipt_drafts");
-            for (const d of jobs)
-              await db.runAsync("INSERT INTO receipt_drafts VALUES(?,?)", JSON.parse(d).id, d);
-          }
+          for (const id of priorJobs.keys())
+            if (!jobs.has(id)) await db.runAsync("DELETE FROM receipt_drafts WHERE id=?", id);
+          for (const [id, body] of jobs)
+            if (priorJobs.get(id) !== body)
+              await db.runAsync(
+                "INSERT INTO receipt_drafts VALUES(?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body",
+                id,
+                body,
+              );
           await db.runAsync(
             "INSERT OR REPLACE INTO ledger VALUES(1,?)",
             JSON.stringify(schema.parse(book)),
