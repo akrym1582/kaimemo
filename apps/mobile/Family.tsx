@@ -272,9 +272,11 @@ export function FamilyPanel({ close, open }: { close?: () => void; open: (f: Fam
               <Text style={hint}>承認済みの方は、申請時と同じアカウントを選んでください。</Text>
             )}
             {button(
-              mode === "e2e" || mode === "manual"
-                ? "架空アカウントでログイン"
-                : "Google でログイン",
+              mode === "manual"
+                ? "試験用ログイン"
+                : mode === "e2e"
+                  ? "架空アカウントでログイン"
+                  : "Google でログイン",
               async () => {
                 setReview(undefined);
                 await login();

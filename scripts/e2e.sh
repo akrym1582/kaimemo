@@ -14,6 +14,10 @@ cleanup(){
    adb logcat -d -s ReactNativeJS:E AndroidRuntime:E > "$out/logcat.txt"
    adb exec-out screencap -p > "$out/failure.png"
  fi
+ if [[ $mode == manual && -f ${state:-}/worker.log ]]; then
+   # Only fixed synthetic routes and status codes, even on a failed UI assertion.
+   grep -Eo 'POST /(auth/(challenge|google)|enroll/(challenge|request)) [0-9]{3}' "$state/worker.log" > "$out/auth-status.txt"
+ fi
  if [[ -n ${worker:-} ]]; then kill -CONT -- -"$worker" || true; kill -- -"$worker"; fi
  if [[ -n ${issuer:-} ]]; then kill "$issuer"; adb reverse --remove tcp:8788; fi
  adb reverse --remove tcp:8787
