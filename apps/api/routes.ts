@@ -7,6 +7,7 @@ import { HTTPException } from "hono/http-exception";
 import {
   type Api,
   authorize,
+  ordinary,
   digest,
   enroll,
   requireAuth,
@@ -57,8 +58,10 @@ routes.post("/enroll/request", async (c) => {
   return c.json(await enroll(c, idToken));
 });
 routes.post("/auth/google", async (c) => {
-  const { idToken } = z.object({ idToken: z.string().max(8192) }).parse(await c.req.json());
-  return c.json(await login(c, idToken));
+  const { idToken, consent } = z
+    .strictObject({ idToken: z.string().max(8192), consent: z.literal("register-v1").optional() })
+    .parse(await c.req.json());
+  return c.json(await login(c, idToken, consent));
 });
 routes.post("/auth/refresh", async (c) => {
   const { refresh } = z.object({ refresh: z.string().length(43) }).parse(await c.req.json());
@@ -67,6 +70,14 @@ routes.post("/auth/refresh", async (c) => {
 routes.use("/v1/*", async (c, next) => {
   c.set("principal", await authorize(c));
   await next();
+});
+routes.post("/v1/logout", async (c) => {
+  if (!ordinary(c.env)) return c.notFound();
+  const { sid, device } = c.var.principal;
+  await c.env.DB.prepare("UPDATE sessions SET revoked=1 WHERE id=? AND device=?")
+    .bind(sid, device)
+    .run();
+  return c.json({ ok: true });
 });
 routes.get("/v1/me", async (c) => {
   const { sub, device } = c.var.principal;

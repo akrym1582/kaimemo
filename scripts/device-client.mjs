@@ -39,10 +39,10 @@ export async function device() {
       status,
     );
   }
-  async function login(sub, fault, status = 200) {
+  async function login(sub, fault, status = 200, consent) {
     const { nonce } = await call("/auth/challenge", "POST");
     const body = await send("https://127.0.0.1:8788/", "POST", { sub, nonce, fault });
-    const result = await call("/auth/google", "POST", body, status);
+    const result = await call("/auth/google", "POST", { ...body, consent }, status);
     if (status === 200) tokens = result;
     return body;
   }

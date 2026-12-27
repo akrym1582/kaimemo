@@ -19,6 +19,7 @@ export type Bindings = {
   MASKED: R2Bucket;
   TASKS: Queue<{ family: string; job: string; generation: string }>;
   PILOT_ONLY?: string;
+  REGULAR_SIGNUP?: string;
   AI_PROVIDER?: string;
   AI_RETRY_TEST?: string;
   AI_TIMEOUT_TEST_JOB?: string;
@@ -110,10 +111,28 @@ export async function issue(env: Bindings, sub: string, sid: string, jkt: string
   return { access, refresh, sid, sub };
 }
 // Both accepted Google issuer spellings map to the same canonical namespace.
-const admitted =
-  "SELECT subject_tag FROM pilot WHERE issuer='https://accounts.google.com' AND slot<=?";
+// Never infer signup from a missing pilot flag. No public deployment is enabled.
+export function ordinary(env: Bindings) {
+  return (
+    env.REGULAR_SIGNUP === "local-v1" &&
+    env.PILOT_ONLY === undefined &&
+    !!env.LOCAL_TEST_JWK &&
+    env.GOOGLE_CLIENT_ID === "local-test" &&
+    env.GOOGLE_ANDROID_CLIENT_ID === "local-android"
+  );
+}
+function admission(env: Bindings) {
+  if (ordinary(env))
+    return "SELECT subject_tag FROM registrations WHERE consent='register-v1' AND ?=0";
+  requireAuth(env.REGULAR_SIGNUP === undefined);
+  return "SELECT subject_tag FROM pilot WHERE issuer='https://accounts.google.com' AND slot<=?";
+}
 const slots = (env: Bindings) =>
-  env.LOCAL_TEST_JWK && env.GOOGLE_CLIENT_ID === "local-test" && env.PILOT_ONLY !== "1" ? 5 : 2;
+  ordinary(env)
+    ? 0
+    : env.LOCAL_TEST_JWK && env.GOOGLE_CLIENT_ID === "local-test" && env.PILOT_ONLY !== "1"
+      ? 5
+      : 2;
 export async function authorize(c: RequestContext) {
   const token = c.req.header("Authorization")?.match(/^DPoP ([\w.-]+)$/)?.[1];
   requireAuth(token);
@@ -133,7 +152,7 @@ export async function authorize(c: RequestContext) {
   const active = await c.env.DB.withSession("first-primary")
     .prepare(`SELECT d.id AS device FROM sessions s
  JOIN devices d ON d.id=s.device JOIN users u ON d.user_id=u.id
- WHERE u.id IN (${admitted}) AND s.id=? AND d.jkt=? AND u.id=? AND s.revoked=0 AND d.revoked=0 AND u.disabled=0 AND s.expires>?`)
+ WHERE u.id IN (${admission(c.env)}) AND s.id=? AND d.jkt=? AND u.id=? AND s.revoked=0 AND d.revoked=0 AND u.disabled=0 AND s.expires>?`)
     .bind(slots(c.env), sid, jkt, sub, now())
     .first<{ device: string }>();
   requireAuth(active);
@@ -166,7 +185,7 @@ async function verifiedIdentity(c: RequestContext, idToken: string, enrollment: 
     .object({ nonce: z.string().length(43), sub: z.string().min(1).max(255) })
     .parse(payload);
   requireAuth(payload.aud === audience && payload.azp === android);
-  const user = await digest(`google:${sub}`);
+  const user = await digest(ordinary(c.env) ? `regular:google:${sub}` : `google:${sub}`);
   const result = await db
     .prepare(
       "DELETE FROM challenges WHERE hash=? AND expires>unixepoch() AND jkt=? AND (enrollment_id IS NOT NULL)=? RETURNING enrollment_id",
@@ -193,7 +212,8 @@ export async function enroll(c: RequestContext, idToken: string) {
   return { receipt, expires: row.expires };
 }
 
-export async function login(c: RequestContext, idToken: string) {
+export async function login(c: RequestContext, idToken: string, consent?: "register-v1") {
+  requireAuth(!consent || ordinary(c.env));
   const { user, jkt } = await verifiedIdentity(c, idToken, false);
   const db = c.env.DB;
   // No users, devices or sessions may be written outside a current grant.
@@ -203,18 +223,29 @@ export async function login(c: RequestContext, idToken: string) {
     refresh = secret();
   await db
     .batch([
-      db.prepare(`INSERT OR IGNORE INTO users(id) ${admitted} AND subject_tag=?`).bind(limit, user),
+      ...(consent
+        ? [
+            db
+              .prepare(
+                "INSERT INTO registrations(subject_tag,consent) VALUES(?,?) ON CONFLICT(subject_tag) DO NOTHING",
+              )
+              .bind(user, consent),
+          ]
+        : []),
+      db
+        .prepare(`INSERT OR IGNORE INTO users(id) ${admission(c.env)} AND subject_tag=?`)
+        .bind(limit, user),
       db
         .prepare(
-          `INSERT OR IGNORE INTO devices(id,user_id,jkt) SELECT ?,id,? FROM users WHERE id=? AND disabled=0 AND id IN (${admitted})`,
+          `INSERT OR IGNORE INTO devices(id,user_id,jkt) SELECT ?,id,? FROM users WHERE id=? AND disabled=0 AND id IN (${admission(c.env)})`,
         )
         .bind(crypto.randomUUID(), jkt, user, limit),
       db
         .prepare(`INSERT INTO sessions(id,device,refresh,expires) SELECT ?,d.id,?,? FROM devices d JOIN users u ON d.user_id=u.id
- WHERE u.id=? AND d.jkt=? AND u.disabled=0 AND d.revoked=0 AND u.id IN (${admitted})`)
+ WHERE u.id=? AND d.jkt=? AND u.disabled=0 AND d.revoked=0 AND u.id IN (${admission(c.env)})`)
         .bind(sid, await digest(refresh), now() + 90 * 86400, user, jkt, limit),
     ])
-    .then((results) => requireAuth(results[2].meta.changes === 1));
+    .then((results) => requireAuth(results.at(-1)?.meta.changes === 1));
   return issue(c.env, user, sid, jkt, refresh);
 }
 export async function rotate(c: RequestContext, old: string) {
@@ -223,8 +254,8 @@ export async function rotate(c: RequestContext, old: string) {
     refresh = secret();
   const db = c.env.DB;
   const active = await db
-    .prepare(`UPDATE sessions SET refresh=?,expires=? WHERE refresh=? AND revoked=0 AND expires>?
- AND device IN (SELECT d.id FROM devices d JOIN users u ON d.user_id=u.id WHERE d.jkt=? AND d.revoked=0 AND u.disabled=0 AND u.id IN (${admitted}))
+    .prepare(`UPDATE sessions SET refresh=?,expires=${ordinary(c.env) ? "min(expires,?)" : "?"} WHERE refresh=? AND revoked=0 AND expires>?
+ AND device IN (SELECT d.id FROM devices d JOIN users u ON d.user_id=u.id WHERE d.jkt=? AND d.revoked=0 AND u.disabled=0 AND u.id IN (${admission(c.env)}))
  RETURNING id,device`)
     .bind(await digest(refresh), now() + 90 * 86400, hash, now(), jkt, slots(c.env))
     .first<{ id: string; device: string }>();

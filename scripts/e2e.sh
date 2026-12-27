@@ -37,6 +37,7 @@ adb shell wm size > "$out/device.txt"
 adb shell wm density >> "$out/device.txt"
 sleep 5
 if [[ $mode == manual ]];then export MANUAL_TEST=yes;fi
+if [[ $mode == e2e ]]; then export REGULAR_TEST=yes; fi
 if [[ $mode == e2e || $mode == manual ]]; then
  # Verify the device settings after the preceding demo on PR runs.
  test "$(adb shell settings get system font_scale)" = 1.0
@@ -170,6 +171,7 @@ if [[ $mode == e2e ]]; then
  adb shell cmd uimode night no
  sleep 3
  run_flow device
+ for image in consent automatic signed-out reopened; do test -s "$image.png"; done
  adb shell pkill -INT screenrecord || true
  sleep 2
  adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &

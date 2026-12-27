@@ -15,6 +15,10 @@ fi
 pnpm db:migrate --persist-to "$state/db" "${config[@]}"
 if [[ ${MANUAL_TEST:-} == yes && ${mode:-} == manual ]];then
  pnpm --filter @kaimemo/api exec wrangler d1 execute DB --config wrangler.manual.jsonc --local --persist-to "$state/db" --command "$(node scripts/pilot-fixtures.mjs pair | sed -n 1p) INSERT INTO enrollment(singleton,slot) VALUES(1,2);"
+elif [[ ${REGULAR_TEST:-} == yes ]];then
+ echo 'REGULAR_SIGNUP=local-v1' >> .tls/.env.e2e
+ pnpm --filter @kaimemo/api exec wrangler d1 execute DB --local --persist-to "$state/db" --file regular.sql
+ pnpm --filter @kaimemo/api exec wrangler d1 execute DB --local --persist-to "$state/db" --command "INSERT INTO trial_policy VALUES(1,1,500000000,500000000,20);"
 elif [[ ${MANUAL_TEST:-} != yes ]];then
 # Only the disposable local D1 receives a simulation policy.
 pnpm --filter @kaimemo/api exec wrangler d1 execute DB --local --persist-to "$state/db" --command "INSERT INTO trial_policy VALUES(1,1,500000000,500000000,20);$(node scripts/pilot-fixtures.mjs)"
