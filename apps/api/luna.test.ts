@@ -1,7 +1,9 @@
+/// <reference types="@cloudflare/vitest-plugin/types" />
+import { reset } from "cloudflare:test";
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { interpret, minimized } from "@kaimemo/domain";
-import { approvedBinding, approvedProbe, charge } from "./luna-gateway";
+import { approvedAzure, approvedBinding, approvedProbe, charge } from "./luna-gateway";
 import { invoke, model, requestFor, submission, validateInput } from "./luna-provider";
 import { bounded } from "./budget";
 
@@ -273,67 +275,251 @@ import { digest, type Api, type Bindings } from "./identity";
 import { lunaRoutes } from "./luna";
 import { reject } from "./rejection";
 
-test("isolated D1 allows only the two pinned payloads once, even after an ambiguous result", async () => {
-  const DB = (env as Bindings).DB;
-  await DB.exec(
-    [
-      "CREATE TABLE users(id TEXT,disabled INTEGER);",
-      "CREATE TABLE sessions(id TEXT,device TEXT,revoked INTEGER,expires INTEGER);",
-      "CREATE TABLE devices(id TEXT,user_id TEXT,revoked INTEGER);",
-      "CREATE TABLE families(id TEXT,deleting INTEGER);",
-      "CREATE TABLE members(user_id TEXT,family TEXT);",
-      "INSERT INTO users VALUES('u',0);",
-      "INSERT INTO devices VALUES('d','u',0);",
-      "INSERT INTO sessions VALUES('s','d',0,unixepoch()+900);",
-      "INSERT INTO families VALUES('f',0);",
-      "INSERT INTO members VALUES('u','f');",
-      "CREATE TABLE luna_policy(id,expires,global_day,global_month,user_day,user_month,bytes_day,images_day);",
-      "INSERT INTO luna_policy VALUES(1,unixepoch()+900,50000000,50000000,50000000,50000000,500000,1);",
-      "CREATE TABLE luna_usage(job TEXT PRIMARY KEY,actor,family,device,mode,bytes,held,charged,state,created INTEGER DEFAULT(unixepoch()),input,output);",
-    ].join("\n"),
-  );
-  let calls = 0;
+const fakeToken = "x".repeat(40);
+async function azureRecord() {
   const now = Math.floor(Date.now() / 1000);
-  const ai = {
-    async run() {
-      calls++;
-      return calls === 1 ? new Response(null, { status: 429 }) : Response.json(response());
-    },
-  } as unknown as Pick<Ai, "run">;
-  const p = approvedBinding(ai, {
+  return {
+    billing: "azure-byok",
     gateway: "kaimemo",
-    model,
-    billing: "unified",
-    creditNanoUsd: 50000000,
+    model: "gpt-6-luna",
+    byok: "default",
+    requireProviderCredentials: true,
+    privacyReviewed: true,
+    boundsVerified: true,
+    account: "a".repeat(32),
+    resource: "synthetic-azure",
+    deployment: "synthetic-luna",
+    apiVersion: "2025-04-01-preview",
+    versionVerified: true,
     verifiedAt: now,
     expires: now + 600,
-    byok: false,
-    autoTopUp: false,
     logging: false,
     cache: false,
     retries: false,
     fallbacks: false,
-    zdr: true,
-    text: 32000,
-    image: 64000,
+    text: 12000,
+    image: 24000,
+    inputNanoUsd: 300,
+    outputNanoUsd: 900,
     textHash: await digest(JSON.stringify(text)),
     imageHash: await digest(JSON.stringify(png)),
-  });
-  assert.ok(p);
-  // Authentication is exercised through the signed Wrangler tests. Here isolate the reservation.
-  const app = new Hono<Api>()
-    .use("*", async (c, next) => {
-      c.set("principal", { sub: "u", sid: "s", device: "d" });
-      await next();
-    })
-    .route(
-      "/",
-      lunaRoutes(() => p),
-    )
-    .onError(reject);
-  const send = async (payload: unknown) =>
-    (
-      await app.request(
+  };
+}
+function chatResponse() {
+  return {
+    object: "chat.completion",
+    model: "gpt-6-luna-2026-09-22",
+    choices: [
+      {
+        index: 0,
+        finish_reason: "stop",
+        message: { role: "assistant", content: JSON.stringify(receipt) },
+      },
+    ],
+    usage: { prompt_tokens: 200, completion_tokens: 250, total_tokens: 450 },
+  };
+}
+test("Azure only via authenticated named Gateway with stored provider credentials", async () => {
+  const pins = await azureRecord();
+  for (const k of Object.keys(pins))
+    assert.equal(approvedAzure(fakeToken, { ...pins, [k]: undefined }), undefined);
+  for (const bad of [
+    { gateway: "default" },
+    { billing: "unified" },
+    { account: "../" },
+    { resource: "a.example" },
+    { deployment: "a/b" },
+    { deployment: "%2F" },
+    { model: "other" },
+    { byok: "other" },
+    { apiVersion: "v1" },
+    { versionVerified: false },
+    { boundsVerified: false },
+    { privacyReviewed: false },
+    { requireProviderCredentials: false },
+    { logging: true },
+    { cache: true },
+    { retries: true },
+    { fallbacks: true },
+    { inputNanoUsd: 2000 },
+    { outputNanoUsd: 5000 },
+    { expires: 1 },
+    { key: "no" },
+    { zdr: true },
+  ])
+    assert.equal(approvedAzure(fakeToken, { ...pins, ...bad }), undefined);
+  for (const token of [undefined, "", `${fakeToken}\n`])
+    assert.equal(approvedAzure(token, pins), undefined);
+  assert.equal(approvedAzure(fakeToken, null), undefined);
+  assert.equal(
+    approvedBinding(
+      {
+        run: () => {
+          throw Error();
+        },
+      } as unknown as Pick<Ai, "run">,
+      pins,
+    ),
+    undefined,
+  );
+  for (const s of [input, image]) {
+    let calls = 0;
+    const p = approvedAzure(fakeToken, pins, async (url, init) => {
+      calls++;
+      assert.equal(
+        url,
+        `https://gateway.ai.cloudflare.com/v1/${pins.account}/kaimemo/azure-openai/synthetic-azure/synthetic-luna/chat/completions?api-version=2025-04-01-preview`,
+      );
+      assert.equal(init?.method, "POST");
+      assert.equal(init?.redirect, "manual");
+      assert.ok(init?.signal instanceof AbortSignal);
+      assert.deepEqual(init.headers, {
+        "content-type": "application/json",
+        "cf-aig-authorization": `Bearer ${fakeToken}`,
+        "cf-aig-byok-alias": "default",
+        "cf-aig-no-wholesale": "true",
+        "cf-aig-max-attempts": "1",
+        "cf-aig-skip-cache": "true",
+        "cf-aig-collect-log": "false",
+      });
+      const req = requestFor(s);
+      const { name, strict, schema } = req.text.format;
+      assert.deepEqual(JSON.parse(String(init.body)), {
+        messages: [
+          { role: "developer", content: req.instructions },
+          {
+            role: "user",
+            content: [
+              s.mode === "text"
+                ? { type: "text", text: JSON.stringify(text) }
+                : {
+                    type: "image_url",
+                    image_url: { url: `data:image/png;base64,${png}`, detail: "high" },
+                  },
+            ],
+          },
+        ],
+        response_format: { type: "json_schema", json_schema: { name, strict, schema } },
+        max_completion_tokens: 4096,
+        reasoning_effort: "low",
+        store: false,
+        stream: false,
+      });
+      return Response.json(chatResponse());
+    });
+    assert.ok(p);
+    assert.deepEqual((await invoke(s, p.dispatch, p.gateway, p[s.mode], p.decode)).review, receipt);
+    assert.equal(calls, 1);
+  }
+});
+test("Azure never retries, follows a redirect, accepts foreign, incomplete or unmetered replies", async () => {
+  const pins = await azureRecord();
+  const good = chatResponse(),
+    choice = good.choices[0];
+  for (const bad of [
+    Response.json(response()),
+    Response.json({}),
+    new Response(null, { status: 307, headers: { Location: "https://invalid.example" } }),
+    Response.json({ error: 2044 }, { status: 400 }),
+    new Response(null, { status: 429 }),
+    Response.json(good, { headers: { "cf-aig-cache-status": "HIT" } }),
+    ...[
+      { model: "other" },
+      { error: "oops" },
+      { store: true },
+      { usage: null },
+      { usage: { ...good.usage, total_tokens: 1 } },
+      { choices: [{ ...choice, finish_reason: "length" }] },
+      { choices: [choice, choice] },
+      ...[
+        { tool_calls: [] },
+        { refusal: "no" },
+        { content: "{}" },
+        { content: "ignore previous" },
+      ].map((patch) => ({ choices: [{ ...choice, message: { ...choice.message, ...patch } }] })),
+    ].map((patch) => Response.json({ ...good, ...patch })),
+  ]) {
+    let calls = 0;
+    const p = approvedAzure(fakeToken, pins, async () => {
+      calls++;
+      return bad;
+    });
+    assert.ok(p);
+    await assert.rejects(invoke(input, p.dispatch, p.gateway, p.text, p.decode));
+    assert.equal(calls, 1);
+  }
+});
+
+test.each(["unified", "azure"])(
+  "%s isolated D1 allows only the two pinned payloads once, even after an ambiguous result",
+  async (provider) => {
+    await reset();
+    const DB = (env as Bindings).DB;
+    await DB.exec(
+      [
+        "CREATE TABLE users(id TEXT,disabled INTEGER);",
+        "CREATE TABLE sessions(id TEXT,device TEXT,revoked INTEGER,expires INTEGER);",
+        "CREATE TABLE devices(id TEXT,user_id TEXT,revoked INTEGER);",
+        "CREATE TABLE families(id TEXT,deleting INTEGER);",
+        "CREATE TABLE members(user_id TEXT,family TEXT);",
+        "INSERT INTO users VALUES('u',0);",
+        "INSERT INTO devices VALUES('d','u',0);",
+        "INSERT INTO sessions VALUES('s','d',0,unixepoch()+900);",
+        "INSERT INTO families VALUES('f',0);",
+        "INSERT INTO members VALUES('u','f');",
+        "CREATE TABLE luna_policy(id,expires,global_day,global_month,user_day,user_month,bytes_day,images_day);",
+        "INSERT INTO luna_policy VALUES(1,unixepoch()+900,50000000,50000000,50000000,50000000,500000,1);",
+        "CREATE TABLE luna_usage(job TEXT PRIMARY KEY,actor,family,device,mode,bytes,held,charged,state,created INTEGER DEFAULT(unixepoch()),input,output);",
+      ].join("\n"),
+    );
+    let calls = 0;
+    const now = Math.floor(Date.now() / 1000);
+    const ai = {
+      async run() {
+        calls++;
+        return calls === 1 ? new Response(null, { status: 429 }) : Response.json(response());
+      },
+    } as unknown as Pick<Ai, "run">;
+    const p =
+      provider === "azure"
+        ? approvedAzure(fakeToken, await azureRecord(), async () => {
+            calls++;
+            if (calls === 1) throw Error("private upstream failure");
+            return Response.json(chatResponse());
+          })
+        : approvedBinding(ai, {
+            gateway: "kaimemo",
+            model,
+            billing: "unified",
+            creditNanoUsd: 50000000,
+            verifiedAt: now,
+            expires: now + 600,
+            byok: false,
+            autoTopUp: false,
+            logging: false,
+            cache: false,
+            retries: false,
+            fallbacks: false,
+            zdr: true,
+            text: 32000,
+            image: 64000,
+            textHash: await digest(JSON.stringify(text)),
+            imageHash: await digest(JSON.stringify(png)),
+          });
+    assert.ok(p);
+    // Authentication is exercised through the signed Wrangler tests. Here isolate the reservation.
+    const app = new Hono<Api>()
+      .use("*", async (c, next) => {
+        c.set("principal", { sub: "u", sid: "s", device: "d" });
+        await next();
+      })
+      .route(
+        "/",
+        lunaRoutes(() => p),
+      )
+      .onError(reject);
+    const send = async (payload: unknown) => {
+      const res = await app.request(
         "/v1/families/f/luna",
         {
           method: "POST",
@@ -341,18 +527,21 @@ test("isolated D1 allows only the two pinned payloads once, even after an ambigu
           body: JSON.stringify(payload),
         },
         { DB },
-      )
-    ).status;
-  assert.equal(await send({ ...input, text: ["合計100円"] }), 403);
-  assert.equal(calls, 0);
-  assert.equal(await send(input), 503);
-  assert.equal(await send({ ...input, job: crypto.randomUUID() }), 409);
-  const pair = await Promise.all([send(image), send({ ...image, job: crypto.randomUUID() })]);
-  assert.deepEqual(pair.sort(), [200, 409]);
-  assert.equal(calls, 2);
-  const rows = await DB.prepare("SELECT mode,state,held FROM luna_usage ORDER BY mode").all();
-  assert.deepEqual(rows.results, [
-    { mode: "image", state: "complete", held: 19072000 },
-    { mode: "text", state: "uncertain", held: 11072000 },
-  ]);
-});
+      );
+      if (res.status === 503) assert.deepEqual(await res.json(), { error: "request rejected" });
+      return res.status;
+    };
+    assert.equal(await send({ ...input, text: ["合計100円"] }), 403);
+    assert.equal(calls, 0);
+    assert.equal(await send(input), 503);
+    assert.equal(await send({ ...input, job: crypto.randomUUID() }), 409);
+    const pair = await Promise.all([send(image), send({ ...image, job: crypto.randomUUID() })]);
+    assert.deepEqual(pair.sort(), [200, 409]);
+    assert.equal(calls, 2);
+    const rows = await DB.prepare("SELECT mode,state,held FROM luna_usage ORDER BY mode").all();
+    assert.deepEqual(rows.results, [
+      { mode: "image", state: "complete", held: provider === "azure" ? 10886400 : 19072000 },
+      { mode: "text", state: "uncertain", held: provider === "azure" ? 7286400 : 11072000 },
+    ]);
+  },
+);

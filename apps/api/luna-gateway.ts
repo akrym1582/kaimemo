@@ -1,3 +1,4 @@
+import { azureDispatch, azureModel, apiVersion, decodeChat } from "./luna-azure";
 import { z } from "zod";
 import { model, outputLimit, type Dispatch } from "./luna-provider";
 
@@ -23,7 +24,22 @@ const approval = z.strictObject({
   text: z.int().min(1).max(64000),
   image: z.int().min(1).max(64000),
 });
-export function approvedProbe(): z.infer<typeof approval> | null {
+const azure = approval.omit({ creditNanoUsd: true, autoTopUp: true, zdr: true }).extend({
+  model: z.literal(azureModel),
+  billing: z.literal("azure-byok"),
+  byok: z.literal("default"),
+  requireProviderCredentials: z.literal(true),
+  privacyReviewed: z.literal(true),
+  boundsVerified: z.literal(true),
+  apiVersion: z.literal(apiVersion),
+  versionVerified: z.literal(true),
+  account: z.string().regex(/^[a-f0-9]{32}$/),
+  resource: z.string().regex(/^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/),
+  deployment: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/),
+  inputNanoUsd: z.int().min(250).max(25000000),
+  outputNanoUsd: z.int().min(750).max(25000000),
+});
+export function approvedProbe(): z.infer<typeof approval> | z.infer<typeof azure> | null {
   return null;
 }
 // Bound at the higher published long-context rates, including cache writes.
@@ -49,5 +65,43 @@ export function approvedBinding(
     return;
   // Keep the runtime binding as the receiver. No HTTP client, key, custom URL or fallback.
   const dispatch: Dispatch = (id, input, options) => ai.run(id, input, options);
-  return { gateway: a.gateway, text: a.text, image: a.image, probe: a, dispatch };
+  return {
+    gateway: a.gateway,
+    text: a.text,
+    image: a.image,
+    probe: a,
+    dispatch,
+    charge,
+    decode: undefined,
+  };
+}
+
+export function approvedAzure(
+  token: unknown,
+  record: unknown,
+  transport: typeof fetch = fetch,
+  now = Math.floor(Date.now() / 1000),
+) {
+  const parsed = azure.safeParse(record);
+  if (!parsed.success || typeof token !== "string" || !/^[A-Za-z0-9_-]{32,256}$/.test(token))
+    return;
+  const a = parsed.data;
+  const rate = (input: number, output: number) => input * a.inputNanoUsd + output * a.outputNanoUsd;
+  if (
+    a.verifiedAt > now ||
+    a.expires <= now + 15 ||
+    a.expires - a.verifiedAt > 900 ||
+    a.textHash === a.imageHash ||
+    rate(Math.max(a.text, a.image), outputLimit) >= 25000000
+  )
+    return;
+  return {
+    gateway: a.gateway,
+    text: a.text,
+    image: a.image,
+    probe: a,
+    dispatch: azureDispatch(a, token, transport),
+    charge: rate,
+    decode: decodeChat,
+  };
 }
