@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { model, outputLimit, type Dispatch } from "./luna-provider";
+import { model, outputLimit, reasoningEffort, type Dispatch } from "./luna-provider";
 
 export const azureModel = "gpt-6-luna";
 export const apiVersion = "2025-04-01-preview";
@@ -81,7 +81,7 @@ export function azureDispatch(
           { role: "user", content: [content] },
         ],
         response_format: { type: "json_schema", json_schema: { name, strict, schema } },
-        reasoning_effort: "low",
+        reasoning_effort: reasoningEffort,
         max_completion_tokens: outputLimit,
         stream: false,
         store: false,

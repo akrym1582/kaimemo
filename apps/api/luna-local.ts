@@ -17,6 +17,7 @@ export const localLuna = lunaRoutes((env) =>
             options.gateway.id !== "local-simulation" ||
             options.gateway.collectLog !== false ||
             !options.gateway.skipCache ||
+            req.reasoning.effort !== "medium" ||
             req.store !== false ||
             !req.text.format.strict
           )

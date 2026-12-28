@@ -1,12 +1,13 @@
 import { azureDispatch, azureModel, apiVersion, decodeChat } from "./luna-azure";
 import { z } from "zod";
-import { model, outputLimit, type Dispatch } from "./luna-provider";
+import { model, outputLimit, reasoningEffort, type Dispatch } from "./luna-provider";
 
 // Only for the two pre-reviewed synthetic probes. These are offline operator
 // attestations, not credentials or an API for reading gateway settings.
 const hash = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const approval = z.strictObject({
   gateway: z.literal("kaimemo"),
+  effort: z.literal(reasoningEffort),
   model: z.literal(model),
   billing: z.literal("unified"),
   verifiedAt: z.int().positive(),
