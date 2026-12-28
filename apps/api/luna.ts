@@ -9,10 +9,18 @@ import {
   submission,
   validateInput,
 } from "./luna-provider";
-import { charge, type approvedBinding } from "./luna-gateway";
+import { charge, type approvedBinding, type approvedAzure } from "./luna-gateway";
 type Provider =
-  | NonNullable<ReturnType<typeof approvedBinding>>
-  | { gateway: "local-simulation"; dispatch: Dispatch; text: number; image: number; probe?: never };
+  | NonNullable<ReturnType<typeof approvedBinding | typeof approvedAzure>>
+  | {
+      gateway: "local-simulation";
+      dispatch: Dispatch;
+      text: number;
+      image: number;
+      probe?: never;
+      charge?: never;
+      decode?: never;
+    };
 const day = "unixepoch('now','+9 hours','start of day','-9 hours')";
 const month = "unixepoch('now','+9 hours','start of month','-9 hours')";
 const active = `EXISTS(SELECT 1 FROM sessions s JOIN devices d ON s.device=d.id JOIN users u ON u.id=d.user_id
@@ -49,7 +57,8 @@ export function lunaRoutes(resolve: (env: Api["Bindings"]) => Provider | undefin
         (data.mode === "image" ? probe.imageHash : probe.textHash)
     )
       throw new HTTPException(403);
-    const hold = charge(max, outputLimit);
+    const rate = p.charge ?? charge;
+    const hold = rate(max, outputLimit);
     const valid = [sid, device, sub, family];
     const reserved = await db
       .prepare(`INSERT OR IGNORE INTO luna_usage(job,actor,family,device,mode,bytes,held,charged,state)
@@ -66,12 +75,12 @@ export function lunaRoutes(resolve: (env: Api["Bindings"]) => Provider | undefin
     if (reserved.meta.changes !== 1) throw new HTTPException(409);
     // An ambiguous response, cancellation or crash leaves the full charge. Never resend.
     try {
-      const { review, input, output } = await invoke(data, p.dispatch, p.gateway, max);
+      const { review, input, output } = await invoke(data, p.dispatch, p.gateway, max, p.decode);
       const done = await db
         .prepare(
           `UPDATE luna_usage SET state='complete',input=?6,output=?7,charged=?8 WHERE job=?5 AND state='held' AND created>unixepoch()-15 AND ${active} AND EXISTS(SELECT 1 FROM luna_policy WHERE id=1 AND expires>unixepoch())`,
         )
-        .bind(...valid, data.job, input, output, charge(input, output))
+        .bind(...valid, data.job, input, output, rate(input, output))
         .run();
       if (done.meta.changes !== 1) throw Error("closed");
       return c.json(

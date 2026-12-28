@@ -13,6 +13,10 @@
 
 ローカル限定の scripts/local-test.sh が隔離 D1 へ luna.sql と合成上限を投入。pnpm test、pnpm test:security、Android CI で確認する。POST /v1/families/:id/luna だけを追加。既存の認証・DPoP・所属検査後に JSON 430,000 バイトまで受理し、PNG は320,000バイト・120万画素・長辺1280pxまで。署名、CRC、チャンク、展開長と行フィルターも検査する。URL、外部ツール、Files API、画像ストレージは使用しない。アプリの通信先は承認済み Worker のみ。画像は Worker で同期処理し、R2・Queue・D1 に書かない。チラシの合成経路は別。サーバーでの受付後も転送先・再試行を禁止。外部応答は64KiB以下、画像9秒、文字7.5秒。端末の既存の12秒中断とネイティブ15秒上限を延長しない。
 
+## 接続先の選択
+
+公開版の approvedProbe() は null。通常版 Worker の非公開承認記録だけで経路を1つ選ぶ。Azure を使う場合は [Azure 専用手順](azure-luna.md) に従う。以下の Unified Billing 用設定とは併用しない。
+
 ## Cloudflare AI Gateway と Unified Billing
 
 端末 → 承認済み Worker → 同一アカウントの名前付き AI Gateway → GPT-6 Luna。外部 AI は初期無効。家族試用版の Worker とオフライン APK に接続設定を追加しない。OpenAI キー、外部 API トークン、任意 URL、動的ルート、別モデルを使用しない。Cloudflare がプロバイダー認証を管理する。Luna 自体は OpenAI のモデルであり、許可した入力は同社に渡る。
@@ -20,7 +24,7 @@
 - [モデルと単価](https://developers.cloudflare.com/ai/models/openai/gpt-6-luna/)・[入力スキーマ](https://developers.cloudflare.com/ai/models/openai/gpt-6-luna/schema-input.json)・[バインディング](https://developers.cloudflare.com/ai-gateway/usage/worker-binding-methods/) に従い、AI.run の第1引数を `openai/gpt-6-luna` に固定。第2引数は Responses オブジェクトそのもの。input の user content は input_text または input_image（確認済み PNG の data URI）の一方だけ。instructions、text.format の strict JSON Schema、store:false、service_tier:default、stream:false、tools:[]、tool_choice:none、reasoning.effort:none、max_output_tokens:4096（推論分含む）。第3引数の gateway は id:kaimemo、skipCache:true、collectLog:false。シグナルと returnRawResponse:true で時間・応答サイズを制限する。再試行オプションも代替経路も設定しない。
 - [プロバイダー固有経路](https://developers.cloudflare.com/ai-gateway/usage/providers/openai/) は使わない。Cloudflare の公開スキーマは input 配列の要素と text.format の内部を厳密には規定しない。store 等の追加フィールドの転送、画像と strict の併用、returnRawResponse の生応答形式、signal による実処理の中断、collectLog・skipCache の反映、応答のモデル名・構造・usage は実環境では未検証。ログとキャッシュは Gateway 側でも事前に無効化し、確認できなければ呼び出さない。中断後の課金停止は保証されない。応答はモデル名 gpt-6-luna、保存なし、標準 tier、ツールなし、completed、任意の先頭 reasoning 1件と assistant の output_text 1件、usage の input_tokens・output_tokens・total_tokens を確認。Zod、金額、税、許可入力との照合を行う。異なる形式・拒否・キャッシュヒット・上限超過では停止し、再送しない。モデル出力や reasoning、応答 ID を台帳やログに残さない。
 
-## 接続試験の事前条件
+## Unified Billing 接続試験の事前条件
 
 1. 管理者が同じアカウントに **既存** の専用 Gateway `kaimemo` を確認する。名前の省略や default は不可。存在しなければ停止する。新規作成・変更は別承認。Authenticated Gateway で外部からの無認証利用を禁止する。[Unified Billing](https://developers.cloudflare.com/ai-gateway/features/unified-billing/) を確認し、保存済み BYOK は全て無し（特に default 別名は課金方式より優先）。自動再試行、フォールバック、動的経路、外部転送、キャッシュ、ログと本文保存、トレース、Worker のリクエスト記録を無効にする。第三者モデルへの ZDR を有効にする。ZDR は Cloudflare 管理認証時のプロバイダー側の保存制限で、Gateway ログ設定とは別。store:false 単独では保持ゼロ、国内処理は保証されない。
 2. 所有者が既存のプリペイド残高 US$0.05 以上と自動補充オフ、対象モデルと料金を照合する。Free プランでも無料とは限らない。クレジット購入時は5%の手数料。例外的に残高が負になり後日請求される場合がある。購入、カード登録、プラン変更は行わない。残高不明・不足や同時消費の恐れがあれば停止する。

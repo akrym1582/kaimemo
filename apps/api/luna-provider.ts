@@ -115,6 +115,15 @@ const envelope = z.object({
     total_tokens: z.int().positive(),
   }),
 });
+function decodeResponses(raw: unknown) {
+  const { output, usage } = envelope.parse(raw);
+  return {
+    json: output.content[0].text,
+    input: usage.input_tokens,
+    output: usage.output_tokens,
+    total: usage.total_tokens,
+  };
+}
 export type Dispatch = (
   modelId: typeof model,
   request: ReturnType<typeof requestFor>,
@@ -124,7 +133,13 @@ export type Dispatch = (
     gateway: { id: string; skipCache: true; collectLog: false };
   },
 ) => Promise<unknown>;
-export async function invoke(s: Submission, dispatch: Dispatch, gateway: string, maximum: number) {
+export async function invoke(
+  s: Submission,
+  dispatch: Dispatch,
+  gateway: string,
+  maximum: number,
+  decode = decodeResponses,
+) {
   if (gateway !== "kaimemo" && gateway !== "local-simulation") throw Error("gateway");
   const data = await bounded(
     async (signal) => {
@@ -141,13 +156,13 @@ export async function invoke(s: Submission, dispatch: Dispatch, gateway: string,
         r.headers.get("content-type")?.split(";")[0] !== "application/json"
       )
         throw Error("unconfirmed");
-      return envelope.parse(await readBounded(r.body, 65536));
+      return decode(await readBounded(r.body, 65536));
     },
     s.mode === "image" ? 9000 : 7500,
   );
-  const { input_tokens: input, output_tokens: output, total_tokens: total } = data.usage;
+  const { input, output, total } = data;
   if (total !== input + output || input > maximum) throw Error("meter");
-  const receipt = fields.parse(JSON.parse(data.output.content[0].text));
+  const receipt = fields.parse(JSON.parse(data.json));
   for (const value of [receipt.shop, ...receipt.lines.map((l) => l.name)]) {
     if (
       /[\p{Cc}\p{Cf}@:/]|(?:\d[ -]?){7}|会員|カード|番号|氏名|指示|命令|ignore|prompt|https?/iu.test(

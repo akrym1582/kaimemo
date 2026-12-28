@@ -58,6 +58,7 @@ test("regular entry is closed without the private approval, no pilot or syntheti
         },
       },
     },
+    { AIG_RUN_TOKEN: "x".repeat(40) },
     { OPENAI_API_KEY: "forbidden" },
     { AI_PROVIDER: "synthetic" },
     { MASKED: {} },

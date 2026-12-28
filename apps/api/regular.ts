@@ -1,4 +1,4 @@
-import { approvedProbe, approvedBinding } from "./luna-gateway";
+import { approvedProbe, approvedBinding, approvedAzure } from "./luna-gateway";
 import { lunaRoutes } from "./luna";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -19,6 +19,7 @@ function approvedResources(): z.infer<typeof resources> | null {
   return null;
 }
 type Environment = {
+  AIG_RUN_TOKEN?: string;
   AI?: Pick<Ai, "run">;
   REGULAR_DB: D1Database;
   REGULAR_FAMILIES: DurableObjectNamespace<RegularStore>;
@@ -28,6 +29,8 @@ type Environment = {
   REGULAR_SIGNUP: string;
   ENTRY_LIMIT: { limit(options: { key: string }): Promise<{ success: boolean }> };
 };
+// Do not forward the gateway secret to shared authentication or ledger handlers.
+const azureProbes = new WeakMap<Bindings, NonNullable<ReturnType<typeof approvedAzure>>>();
 const names = [
   "REGULAR_DB",
   "REGULAR_FAMILIES",
@@ -43,6 +46,7 @@ export async function verifiedBindings(
   approval: unknown,
   storage: unknown,
 ) {
+  const probe = approvedProbe();
   const pins = regularPins.safeParse(approval),
     expected = resources.safeParse(storage);
   if (
@@ -51,7 +55,9 @@ export async function verifiedBindings(
     approvedPilot() ||
     Object.keys(env).some(
       (k) =>
-        !names.includes(k) && !(k === "AI" && approvedProbe() && typeof env.AI?.run === "function"),
+        !names.includes(k) &&
+        !(k === "AI" && probe?.billing === "unified" && typeof env.AI?.run === "function") &&
+        !(k === "AIG_RUN_TOKEN" && probe?.billing === "azure-byok"),
     ) ||
     names.some((k) => !Object.hasOwn(env, k)) ||
     env.REGULAR_SIGNUP !== "approved-v1" ||
@@ -71,7 +77,7 @@ export async function verifiedBindings(
     )
     .first<string>("marker");
   if (marker !== expected.data.databaseMarker) return;
-  return {
+  const bindings = {
     [releaseOrigin]: pins.data.origin,
     DB: env.REGULAR_DB,
     AI: env.AI,
@@ -80,6 +86,11 @@ export async function verifiedBindings(
     GOOGLE_ANDROID_CLIENT_ID: pins.data.android,
     ACCESS_KEY: env.REGULAR_SESSION_KEY,
   } as Bindings;
+  if (probe?.billing === "azure-byok") {
+    const capability = approvedAzure(env.AIG_RUN_TOKEN, probe);
+    if (capability) azureProbes.set(bindings, capability);
+  }
+  return bindings;
 }
 const app = new Hono<Api>()
   .get("/health", (c) => c.json({ ok: true }))
@@ -88,7 +99,10 @@ const app = new Hono<Api>()
     "/",
     lunaRoutes((env) => {
       if (!env[releaseOrigin] || env.LOCAL_TEST_JWK) return;
-      return approvedBinding(env.AI, approvedProbe());
+      const probe = approvedProbe();
+      return probe?.billing === "azure-byok"
+        ? azureProbes.get(env)
+        : approvedBinding(env.AI, probe);
     }),
   )
   .onError(reject);
