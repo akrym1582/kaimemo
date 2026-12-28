@@ -17,11 +17,15 @@
 
 公開版の approvedProbe() は null。通常版 Worker の非公開承認記録だけで経路を1つ選ぶ。Azure を使う場合は [Azure 専用手順](azure-luna.md) に従う。以下の Unified Billing 用設定とは併用しない。
 
+両経路とも文字・画像の推論強度は Worker で medium に固定する。非公開承認記録にも effort=medium が必要。以前の承認記録や別の強度は拒否する。端末から推論強度・モデル・URL は指定できない。画像の detail=high は画像の精細度で、推論強度とは独立している。
+
+推論トークンを含む出力上限は4096のまま。上限までの予約額は変わらないが、推論量によって所要時間や実際の消費額は変わる。時間切れ・出力打ち切りでは予約を保持し、強度の自動変更や再送を行わない。
+
 ## Cloudflare AI Gateway と Unified Billing
 
 端末 → 承認済み Worker → 同一アカウントの名前付き AI Gateway → GPT-6 Luna。外部 AI は初期無効。家族試用版の Worker とオフライン APK に接続設定を追加しない。OpenAI キー、外部 API トークン、任意 URL、動的ルート、別モデルを使用しない。Cloudflare がプロバイダー認証を管理する。Luna 自体は OpenAI のモデルであり、許可した入力は同社に渡る。
 
-- [モデルと単価](https://developers.cloudflare.com/ai/models/openai/gpt-6-luna/)・[入力スキーマ](https://developers.cloudflare.com/ai/models/openai/gpt-6-luna/schema-input.json)・[バインディング](https://developers.cloudflare.com/ai-gateway/usage/worker-binding-methods/) に従い、AI.run の第1引数を `openai/gpt-6-luna` に固定。第2引数は Responses オブジェクトそのもの。input の user content は input_text または input_image（確認済み PNG の data URI）の一方だけ。instructions、text.format の strict JSON Schema、store:false、service_tier:default、stream:false、tools:[]、tool_choice:none、reasoning.effort:none、max_output_tokens:4096（推論分含む）。第3引数の gateway は id:kaimemo、skipCache:true、collectLog:false。シグナルと returnRawResponse:true で時間・応答サイズを制限する。再試行オプションも代替経路も設定しない。
+- [モデルと単価](https://developers.cloudflare.com/ai/models/openai/gpt-6-luna/)・[入力スキーマ](https://developers.cloudflare.com/ai/models/openai/gpt-6-luna/schema-input.json)・[バインディング](https://developers.cloudflare.com/ai-gateway/usage/worker-binding-methods/) に従い、AI.run の第1引数を `openai/gpt-6-luna` に固定。第2引数は Responses オブジェクトそのもの。input の user content は input_text または input_image（確認済み PNG の data URI）の一方だけ。instructions、text.format の strict JSON Schema、store:false、service_tier:default、stream:false、tools:[]、tool_choice:none、reasoning.effort:medium、max_output_tokens:4096（推論分含む）。第3引数の gateway は id:kaimemo、skipCache:true、collectLog:false。シグナルと returnRawResponse:true で時間・応答サイズを制限する。再試行オプションも代替経路も設定しない。
 - [プロバイダー固有経路](https://developers.cloudflare.com/ai-gateway/usage/providers/openai/) は使わない。Cloudflare の公開スキーマは input 配列の要素と text.format の内部を厳密には規定しない。store 等の追加フィールドの転送、画像と strict の併用、returnRawResponse の生応答形式、signal による実処理の中断、collectLog・skipCache の反映、応答のモデル名・構造・usage は実環境では未検証。ログとキャッシュは Gateway 側でも事前に無効化し、確認できなければ呼び出さない。中断後の課金停止は保証されない。応答はモデル名 gpt-6-luna、保存なし、標準 tier、ツールなし、completed、任意の先頭 reasoning 1件と assistant の output_text 1件、usage の input_tokens・output_tokens・total_tokens を確認。Zod、金額、税、許可入力との照合を行う。異なる形式・拒否・キャッシュヒット・上限超過では停止し、再送しない。モデル出力や reasoning、応答 ID を台帳やログに残さない。
 
 ## Unified Billing 接続試験の事前条件
