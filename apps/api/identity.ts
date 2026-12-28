@@ -16,7 +16,9 @@ import type { FamilyStore } from "./store";
 
 // Only the verified regular entry can set this non-string binding.
 export const releaseOrigin = Symbol();
+export const ownerRelease = Symbol();
 export type Bindings = {
+  [ownerRelease]?: true;
   [releaseOrigin]?: string;
   DB: D1Database;
   MASKED: R2Bucket;

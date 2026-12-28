@@ -8,6 +8,7 @@ import {
   type Api,
   authorize,
   ordinary,
+  ownerRelease,
   releaseOrigin,
   digest,
   enroll,
@@ -73,7 +74,7 @@ routes.use("/v1/*", async (c, next) => {
   await next();
 });
 routes.post("/v1/logout", async (c) => {
-  if (!ordinary(c.env)) return c.notFound();
+  if (!ordinary(c.env) && !c.env[ownerRelease]) return c.notFound();
   const { sid, device } = c.var.principal;
   await c.env.DB.prepare("UPDATE sessions SET revoked=1 WHERE id=? AND device=?")
     .bind(sid, device)
@@ -224,7 +225,7 @@ routes.post("/v1/families/:id/operations", async (c) => {
   const change = operation.parse(await c.req.json());
   const v = change.value;
   if (v.kind === "purchase" && v.receipt) {
-    if (c.env.PILOT_ONLY === "1" || c.env[releaseOrigin]) throw new HTTPException(403);
+    if ((c.env.PILOT_ONLY === "1" && !c.env[ownerRelease]) || c.env[releaseOrigin]) throw new HTTPException(403);
     const { lines, total } = v.receipt,
       checked = calculate(lines);
     if (

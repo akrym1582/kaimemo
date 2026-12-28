@@ -19,7 +19,7 @@ import { enterSession } from "./startup";
 import { chooseFamily } from "./choose-family";
 import * as vault from "expo-secure-store";
 import { identity } from "./session";
-import { manualOnly, mode, standalone } from "./mode";
+import { manualOnly, mode, standalone, owner } from "./mode";
 import { api, Denied, forget, login, requestAdmission, Reauthenticate, restore } from "./session";
 
 type Family = { name: string; id: string; deleting?: number; role: "owner" | "member" };
@@ -56,7 +56,7 @@ export function FamilyPanel({
   const [scan, setScan] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
   const regular = standalone || mode === "e2e";
-  const [busy, setBusy] = useState(regular);
+  const [busy, setBusy] = useState(regular || owner);
   const [consenting, setConsenting] = useState(false);
   const lock = useRef(false);
   const cameraLock = useRef(false);
@@ -166,7 +166,7 @@ export function FamilyPanel({
     const next: Me = await api("/me");
     await purgeExcept(next.families.filter((f) => !f.deleting).map((f) => f.id));
     setMe(next);
-    if (standalone && resume) {
+    if ((standalone || owner) && resume) {
       const last = await vault.getItemAsync("last.family");
       const account = identity();
       const choice = chooseFamily(
@@ -180,14 +180,14 @@ export function FamilyPanel({
     }
   }
   async function enter(f: Family) {
-    if (standalone) {
+    if (standalone || owner) {
       await vault.setItemAsync("last.family", `${identity()}.${f.id}`);
       if (AppState.currentState !== "active") return;
     }
     open(f);
   }
   const [startup] = useState(() => async () => {
-    if (!regular) return;
+    if (!regular && !owner) return;
     await run(async () => {
       const status = await enterSession();
       if (status === "expired") throw new Reauthenticate();
@@ -216,7 +216,7 @@ export function FamilyPanel({
     reset();
     try {
       await forget();
-      if (standalone) await vault.deleteItemAsync("last.family");
+      if (standalone || owner) await vault.deleteItemAsync("last.family");
     } finally {
       await purgeExcept();
     }
@@ -283,9 +283,9 @@ export function FamilyPanel({
       <StatusBar barStyle={dark ? "light-content" : "dark-content"} />
       <ScrollView ref={scroll} contentContainerStyle={{ padding: 20, gap: 14 }}>
         <Text accessibilityRole="header" style={title}>
-          {manual ? "かいメモ ・ 手入力" : "家族と端末"}
+          {manual && !owner ? "かいメモ ・ 手入力" : "家族と端末"}
         </Text>
-        {mode !== "regular" && (
+        {!owner && mode !== "regular" && (
           <Text style={{ color }}>{mode === "preview" ? copy.pilot : copy.local}</Text>
         )}
         {busy ? (
@@ -377,7 +377,7 @@ export function FamilyPanel({
                 async () => {
                   setReview(undefined);
                   await login();
-                  await reload();
+                  await reload(owner && initial);
                 },
                 undefined,
                 "login",
@@ -456,7 +456,7 @@ export function FamilyPanel({
               />
             )}
             <Text style={title}>ログイン端末</Text>
-            {regular &&
+            {(regular || owner) &&
               button("ログアウト", async () => {
                 Alert.alert(
                   "ログアウトしますか？",

@@ -5,7 +5,7 @@ const { proposal } = require("../../packages/contracts/preview.ts");
 // Only a clean first pass in this CLI process can establish the reload baseline.
 let embedPins;
 module.exports = function preview(env) {
-  if (env.EXPO_PUBLIC_MODE !== "preview") throw Error("Wrong build mode");
+  if (!["preview", "owner"].includes(env.EXPO_PUBLIC_MODE)) throw Error("Wrong build mode");
   const spec = proposal.parse({
     package: env.PREVIEW_APPLICATION_ID,
     origin: env.PREVIEW_ORIGIN,
@@ -15,7 +15,7 @@ module.exports = function preview(env) {
     sha256: env.PREVIEW_CERT_SHA256,
   });
   const embed = env === process.env && process.argv[2] === "export:embed";
-  if (embed && embedPins && !isDeepStrictEqual(spec, embedPins))
+  if (embed && embedPins && !isDeepStrictEqual([spec, env.EXPO_PUBLIC_MODE], embedPins))
     throw Error("Preview changed during export");
   const metroRoot = embed && embedPins && env.EXPO_PUBLIC_PROJECT_ROOT === __dirname;
   if (
@@ -26,11 +26,11 @@ module.exports = function preview(env) {
           !(metroRoot && k === "EXPO_PUBLIC_PROJECT_ROOT")) ||
         k.startsWith("AI_") ||
         k === "LOCAL_TEST_JWK" ||
-        k === "ACCESS_KEY",
+        ["OWNER_LUNA_CONFIG", "AIG_RUN_TOKEN", "ACCESS_KEY"].includes(k),
     )
   )
     throw Error("Unexpected preview override");
-  if (embed) embedPins ??= Object.freeze(spec);
+  if (embed) embedPins ??= [spec, env.EXPO_PUBLIC_MODE];
   return Object.freeze({
     android: { package: spec.package, allowBackup: false, usesCleartextTraffic: false },
     origin: spec.origin,

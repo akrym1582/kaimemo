@@ -5,7 +5,9 @@ const table = Array.from({ length: 256 }, (_, n) => {
   return c;
 });
 export async function inspectPng(encoded: string) {
-  const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+  const raw = atob(encoded);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   const view = new DataView(bytes.buffer);
   if (bytes.length > 320000 || view.getUint32(0) !== 0x89504e47 || view.getUint32(4) !== 0x0d0a1a0a)
     throw Error("PNG");

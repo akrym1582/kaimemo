@@ -1,0 +1,225 @@
+/// <reference types="@cloudflare/vitest-plugin/types" />
+import { reset } from "cloudflare:test";
+import { test, vi } from "vitest";
+import assert from "node:assert/strict";
+import { env } from "cloudflare:workers";
+import { generateKeyPair, exportJWK, calculateJwkThumbprint, SignJWT } from "jose";
+import { interpret } from "@kaimemo/domain";
+import { type Bindings, digest, issue } from "./identity";
+import release from "./owner";
+import { ownerCapability } from "./luna-gateway";
+import luna from "./luna.sql?raw";
+import extra from "./owner.sql?raw";
+import { approvedPilot } from "../../packages/contracts/approval";
+vi.mock("../../packages/contracts/approval", () => ({ approvedPilot: vi.fn() }));
+const pins = {
+  package: "jp.kaimemo.preview" as const,
+  origin: "https://kaimemo.synthetic.workers.dev",
+  web: "123456-syntheticweb.apps.googleusercontent.com",
+  android: "123456-syntheticandroid.apps.googleusercontent.com",
+  sha1: "A".repeat(40),
+  sha256: "B".repeat(64),
+};
+const png =
+  "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4CAAAAG0lEQVR4nO3BgQAAAADDoPlT3+AEVQEAAAB8AxBAAAFGOA0dAAAAAElFTkSuQmCC";
+const text = [
+  "みどりマート",
+  "2026/12/26 16:32",
+  "牛乳500ml2個400円",
+  "値引20円",
+  "内税8%",
+  "洗剤1個200円",
+  "外税10%",
+  "合計600円",
+];
+const receipt = interpret(text);
+function azureRecord() {
+  const now = Math.floor(Date.now() / 1000);
+  return {
+    billing: "azure-byok",
+    effort: "medium",
+    gateway: "kaimemo",
+    model: "gpt-6-luna",
+    byok: "default",
+    requireProviderCredentials: true,
+    privacyReviewed: true,
+    boundsVerified: true,
+    account: "a".repeat(32),
+    resource: "synthetic-azure",
+    deployment: "gpt-6-luna",
+    apiVersion: "2025-04-01-preview",
+    versionVerified: true,
+    verifiedAt: now,
+    expires: now + 600,
+    logging: false,
+    cache: false,
+    retries: false,
+    fallbacks: false,
+    text: 64000,
+    image: 64000,
+    inputNanoUsd: 300,
+    outputNanoUsd: 900,
+    purpose: "owner-v1",
+  };
+}
+function chatResponse() {
+  return {
+    object: "chat.completion",
+    model: "gpt-6-luna-2026-09-22",
+    choices: [
+      {
+        index: 0,
+        finish_reason: "stop",
+        message: { role: "assistant", content: JSON.stringify(receipt) },
+      },
+    ],
+    usage: { prompt_tokens: 200, completion_tokens: 250, total_tokens: 450 },
+  };
+}
+
+const token = "x".repeat(40);
+test("no probe, missing approval, wrong deployment, stale or excessive reservation", () => {
+  const record = azureRecord();
+  for (const patch of [
+    { textHash: "x".repeat(43) },
+    { purpose: undefined },
+    { deployment: "other" },
+    { image: 1 },
+    { expires: record.verifiedAt + 8 * 86400 },
+    { expires: record.verifiedAt },
+    { inputNanoUsd: 400 },
+    { logging: true },
+    { effort: "low" },
+  ])
+    assert.equal(ownerCapability(token, JSON.stringify({ ...record, ...patch })), undefined);
+  assert.equal(ownerCapability(undefined, JSON.stringify(record)), undefined);
+});
+test("owner entry: pre-upgrade pilot token, signed DPoP, D1 grant, text/image, budget race and revocation", async () => {
+  await reset();
+  const DB = (env as Bindings).DB;
+  const sid = crypto.randomUUID();
+  const { privateKey, publicKey } = await generateKeyPair("ES256");
+  const jwk = await exportJWK(publicKey);
+  const jkt = await calculateJwkThumbprint(jwk);
+  await DB.exec(
+    [
+      "CREATE TABLE pilot(slot,issuer,subject_tag TEXT UNIQUE);",
+      "INSERT INTO pilot VALUES(1,'https://accounts.google.com','u');",
+      "CREATE TABLE proofs(jkt,jti,expires,PRIMARY KEY(jkt,jti));",
+      "CREATE TABLE users(id TEXT,disabled INTEGER);",
+      "CREATE TABLE sessions(id TEXT,device TEXT,revoked INTEGER,expires INTEGER);",
+      "CREATE TABLE devices(id TEXT,user_id TEXT,revoked INTEGER,jkt TEXT);",
+      "CREATE TABLE families(id TEXT,deleting INTEGER);",
+      "CREATE TABLE members(family TEXT,user_id TEXT,role TEXT,PRIMARY KEY(family,user_id));",
+      "INSERT INTO users VALUES('u',0);",
+      "INSERT INTO devices VALUES('d','u',0,'');",
+      "INSERT INTO sessions VALUES('s','d',0,unixepoch()+900);",
+      "INSERT INTO families VALUES('f',0);",
+      "INSERT INTO members VALUES('f','u','member');",
+    ].join("\n"),
+  );
+  await DB.prepare("UPDATE sessions SET id=?").bind(sid).run();
+  await DB.prepare("UPDATE devices SET jkt=?").bind(jkt).run();
+  const base = {
+    DB,
+    FAMILY_DB: (env as Bindings).FAMILY_DB,
+    PILOT_ONLY: "1",
+    GOOGLE_CLIENT_ID: pins.web,
+    GOOGLE_ANDROID_CLIENT_ID: pins.android,
+    ACCESS_KEY: "z".repeat(43),
+  };
+  const health = new Request(pins.origin + "/health");
+  vi.mocked(approvedPilot).mockReturnValue(null);
+  assert.equal((await release.fetch(health, base)).status, 404);
+  vi.mocked(approvedPilot).mockReturnValue(pins);
+  assert.equal((await release.fetch(health, base)).status, 200);
+  const { access } = await issue(base as Bindings, "u", sid, jkt, "unused");
+  for (const sql of [luna, extra])
+    for (const statement of sql
+      .replace(/^--.*$/gm, "")
+      .split(";")
+      .filter((x: string) => x.trim()))
+      await DB.prepare(statement).run();
+  await DB.exec(
+    [
+      "INSERT INTO luna_policy VALUES(1,unixepoch()+900,50000000,50000000,50000000,50000000,500000,4);",
+      "INSERT INTO owner_limits VALUES(1,50000000,50000000,50000000);",
+    ].join("\n"),
+  );
+  const conf = { ...base, AIG_RUN_TOKEN: token, OWNER_LUNA_CONFIG: JSON.stringify(azureRecord()) };
+  let calls = 0;
+  const transport: typeof fetch = async (url, opts) => {
+    assert.ok(
+      String(url).includes("/kaimemo/azure-openai/synthetic-azure/gpt-6-luna/chat/completions?"),
+    );
+    const body = JSON.parse(String(opts?.body));
+    assert.equal(body.reasoning_effort, "medium");
+    const data = body.messages[1].content[0];
+    if (calls++ === 0) assert.equal(data.text, JSON.stringify(text));
+    else assert.equal(data.image_url.url, "data:image/png;base64," + png);
+    if (calls === 3) await DB.exec("DELETE FROM owner_luna;");
+    return Response.json(chatResponse());
+  };
+  vi.stubGlobal("fetch", transport);
+  async function call(
+    mode: string,
+    job = crypto.randomUUID(),
+    settings: Parameters<typeof release.fetch>[1] = conf,
+    family = "f",
+  ) {
+    const url = pins.origin + "/v1/families/" + family + "/luna";
+    const proof = await new SignJWT({
+      htm: "POST",
+      htu: url,
+      jti: crypto.randomUUID(),
+      iat: Math.floor(Date.now() / 1000),
+      ath: await digest(access),
+    })
+      .setProtectedHeader({ alg: "ES256", typ: "dpop+jwt", jwk })
+      .sign(privateKey);
+    return release.fetch(
+      new Request(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "DPoP " + access,
+          DPoP: proof,
+        },
+        body: JSON.stringify({
+          mode,
+          job,
+          consent: mode + "-v1",
+          ...(mode === "text" ? { text } : { image: png, mime: "image/png" }),
+        }),
+      }),
+      settings,
+    );
+  }
+  try {
+    assert.equal((await call("text", undefined, base)).status, 503);
+    assert.equal((await call("text", undefined, { ...conf, LOCAL_TEST_JWK: "bad" })).status, 404);
+    assert.equal((await call("text", undefined, conf, "other")).status, 403);
+    assert.equal((await call("text")).status, 409);
+    assert.equal(calls, 0);
+    await DB.exec("INSERT INTO owner_luna VALUES('u','f',unixepoch()+900);");
+    const job = crypto.randomUUID();
+    assert.equal((await call("text", job)).status, 200);
+    assert.equal((await call("text", job)).status, 409);
+    await DB.exec("UPDATE owner_limits SET family_day=23400000;");
+    const both = await Promise.all([call("image"), call("image")]);
+    assert.deepEqual(both.map((x) => x.status).sort(), [200, 409]);
+    assert.equal(calls, 2);
+    await DB.exec("UPDATE owner_limits SET family_day=50000000;");
+    assert.equal((await call("image")).status, 503);
+    assert.equal((await call("image")).status, 409);
+    assert.equal(calls, 3);
+    assert.equal(
+      await DB.prepare(
+        "SELECT count(*) AS n FROM luna_usage WHERE state='uncertain' AND held=charged",
+      ).first("n"),
+      1,
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

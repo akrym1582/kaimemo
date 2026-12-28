@@ -1,4 +1,4 @@
-import { applicationId } from "expo-application";
+import { applicationId, nativeBuildVersion } from "expo-application";
 
 // Always select the installed APK, even if a bundler reuses a previous transform.
 function installedMode() {
@@ -26,3 +26,4 @@ function installedMode() {
 export const mode = installedMode();
 export const standalone = mode === "regular" || mode === "local";
 export const manualOnly = standalone || mode === "manual" || mode === "preview";
+export const owner = (mode === "preview" || mode === "manual") && nativeBuildVersion === "4";

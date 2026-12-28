@@ -106,3 +106,49 @@ export function approvedAzure(
     decode: decodeChat,
   };
 }
+
+// Independent of both one-shot probes. A short-lived private operator record
+// covers every accepted input, never an estimate supplied by the caller.
+const ownerRecord = azure.omit({ textHash: true, imageHash: true }).extend({
+  purpose: z.literal("owner-v1"),
+  deployment: z.literal(azureModel),
+  text: z.literal(64000),
+  image: z.literal(64000),
+});
+export function ownerCapability(
+  token: unknown,
+  config: unknown,
+  now = Math.floor(Date.now() / 1000),
+) {
+  if (
+    typeof token !== "string" ||
+    !/^[A-Za-z0-9_-]{32,256}$/.test(token) ||
+    typeof config !== "string" ||
+    config.length > 2048
+  )
+    return;
+  try {
+    const a = ownerRecord.parse(JSON.parse(config));
+    const rate = (input: number, output: number) =>
+      input * a.inputNanoUsd + output * a.outputNanoUsd;
+    if (
+      a.verifiedAt > now ||
+      a.expires <= now + 15 ||
+      a.expires - a.verifiedAt > 7 * 86400 ||
+      rate(a.image, outputLimit) >= 25000000
+    )
+      return;
+    return {
+      gateway: a.gateway,
+      text: a.text,
+      image: a.image,
+      ownerExpires: a.expires,
+      probe: undefined,
+      dispatch: azureDispatch(a, token, fetch),
+      charge: rate,
+      decode: decodeChat,
+    };
+  } catch {
+    return;
+  }
+}

@@ -1,4 +1,4 @@
--- Isolated D1 only. With no approved policy, no request can reserve.
+-- Isolated D1 or reviewed additive owner migration. With no approved policy, no request can reserve.
 CREATE TABLE luna_policy (
  id INTEGER PRIMARY KEY CHECK(id=1), expires INTEGER NOT NULL,
  global_day INTEGER NOT NULL, global_month INTEGER NOT NULL,

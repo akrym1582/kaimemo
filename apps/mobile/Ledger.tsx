@@ -19,7 +19,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import useSWR from "swr";
-import { manualOnly, mode } from "./mode";
+import { manualOnly, mode, owner } from "./mode";
 import { Offers } from "./Offers";
 import type { Book } from "./outbox";
 import { Receipt } from "./Receipt";
@@ -561,6 +561,7 @@ export function Ledger({ family, name, start, close }: Props) {
                   )}
                   {tab === "取込" &&
                     family &&
+                    !owner &&
                     !cameraStart &&
                     !book.scan &&
                     action("チラシを取り込む", () => go("特売"))}
@@ -620,7 +621,7 @@ export function Ledger({ family, name, start, close }: Props) {
                           {action(copy.flyer, () => go("特売"))}
                         </View>
                       )}
-                      {family && !manualOnly && (
+                      {family && (!manualOnly || owner) && (
                         <View style={rowStyle}>
                           {action(
                             book.scan || book.batch?.length ? "未確定のレシート" : "レシートを撮る",
@@ -629,7 +630,7 @@ export function Ledger({ family, name, start, close }: Props) {
                               go("取込");
                             },
                           )}
-                          {action("チラシ", () => go("特売"))}
+                          {!owner && action("チラシ", () => go("特売"))}
                           {action("画像・取込", () => {
                             camera(false);
                             go("取込");
@@ -851,7 +852,7 @@ export function Ledger({ family, name, start, close }: Props) {
       {!draft && !existing && !blocked && (
         <View style={{ flexDirection: "row", backgroundColor: card.backgroundColor }}>
           {tabs.map((label, index) => {
-            if (manualOnly && (label === "特売" || label === "取込")) return null;
+            if (manualOnly && (label === "特売" || (!owner && label === "取込"))) return null;
             const Icon = icons[index];
             const active = label === tab || (tab === "履歴" && label === "家計簿");
             return (

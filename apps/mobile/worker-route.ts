@@ -5,13 +5,14 @@ const routes = {
   PUT: /^\/v1\/families\/[a-f0-9-]{36}\/registration$/,
   DELETE: /^\/v1\/(devices\/[a-f0-9-]{36}|families\/[a-f0-9-]{36}\/(remove|members\/[\w-]{43}))$/,
 };
-export function workerRoute(origin: string, method: string, path: string) {
+export function workerRoute(origin: string, method: string, path: string, owner = false) {
+  const base = owner ? origin.replace("https://kaimemo.", "https://kaimemo-regular.") : origin;
   if (
-    !/^https:\/\/kaimemo-regular\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$/.test(
-      origin,
-    ) ||
+    !/^https:\/\/kaimemo-regular\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.workers\.dev$/.test(base) ||
+    (owner && !origin.startsWith("https://kaimemo.")) ||
     !Object.hasOwn(routes, method) ||
-    !routes[method as keyof typeof routes].test(path)
+    (!(owner && method === "POST" && /^\/enroll\/(challenge|request)$/.test(path)) &&
+      !routes[method as keyof typeof routes].test(path))
   )
     throw Error("Unsupported Worker route");
   return origin + path;
@@ -21,8 +22,9 @@ export async function workerRequest(
   path: string,
   options: RequestInit & { method: string },
   send = fetch,
+  owner = false,
 ) {
-  const target = workerRoute(origin, options.method, path);
+  const target = workerRoute(origin, options.method, path, owner);
   const response = await send(target, { ...options, redirect: "error" });
   if (
     (response.status >= 300 && response.status < 400) ||

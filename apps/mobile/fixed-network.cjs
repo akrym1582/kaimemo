@@ -7,7 +7,7 @@ module.exports = function fixedNetwork(config, { origin }) {
       throw Error("Unknown Android template");
     const host = origin ? new URL(origin).hostname : "127.0.0.1";
     const ports = origin ? "url.port == 443" : "(url.port == 8787 || url.port == 8788)";
-    const bounds = ["regular", "local"].includes(process.env.EXPO_PUBLIC_MODE)
+    const bounds = ["regular", "local", "owner", "upgrade"].includes(process.env.EXPO_PUBLIC_MODE)
       ? ".connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS).readTimeout(12, java.util.concurrent.TimeUnit.SECONDS).writeTimeout(12, java.util.concurrent.TimeUnit.SECONDS).callTimeout(15, java.util.concurrent.TimeUnit.SECONDS)"
       : "";
     const provider = "com.facebook.react.modules.network.OkHttpClientProvider";

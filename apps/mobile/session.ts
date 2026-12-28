@@ -1,4 +1,4 @@
-import { mode } from "./mode";
+import { mode, owner } from "./mode";
 import { workerRequest, workerRoute } from "./worker-route";
 import { requireNativeModule } from "expo";
 import * as Crypto from "expo-crypto";
@@ -33,7 +33,10 @@ export async function forget() {
   await vault.deleteItemAsync(keyName);
 }
 async function request(path: string, method: string, body?: unknown, access?: string) {
-  const target = mode === "regular" ? workerRoute(origin, method, path) : origin + path;
+  const target =
+    mode === "regular" || (owner && mode === "preview")
+      ? workerRoute(origin, method, path, owner)
+      : origin + path;
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   {
     const { x, y } = await native.key(false).catch(() => {
@@ -63,8 +66,8 @@ async function request(path: string, method: string, body?: unknown, access?: st
       signal: signal.signal,
     };
     const response =
-      mode === "regular"
-        ? await workerRequest(origin, path, options)
+      mode === "regular" || (owner && mode === "preview")
+        ? await workerRequest(origin, path, options, fetch, owner)
         : await fetch(target, options);
     if (response.status === 401) throw new Reauthenticate();
     if (response.status === 403) throw new Denied();
@@ -119,6 +122,7 @@ export async function api(path: string, method = "GET", body?: unknown) {
   } catch (error) {
     if (!(error instanceof Reauthenticate)) throw error;
     if (before === active) await restore();
+    if (owner && path.endsWith("/luna")) throw Error("Confirm again");
     if (!active || before.sid !== active.sid) throw new Reauthenticate();
     return request(`/v1${path}`, method, body, active.access);
   }

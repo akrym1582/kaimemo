@@ -2,9 +2,12 @@ import { useState } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { FamilyPanel } from "./Family";
 import { Ledger } from "./Ledger";
-import { manualOnly } from "./mode";
+import { startSession } from "./startup";
+import { manualOnly, owner } from "./mode";
 
+if (owner) startSession();
 export default function Manual() {
+  const [initial, first] = useState(owner);
   const [family, select] = useState<{ id: string; name: string }>();
   if (!manualOnly) throw Error("Manual test build required");
   return (
@@ -14,10 +17,13 @@ export default function Manual() {
           family={family.id}
           name={family.name}
           start={false}
-          close={() => select(undefined)}
+          close={() => {
+            first(false);
+            select(undefined);
+          }}
         />
       ) : (
-        <FamilyPanel open={select} />
+        <FamilyPanel initial={initial} open={select} />
       )}
     </SafeAreaProvider>
   );
