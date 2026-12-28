@@ -38,3 +38,12 @@ Node 26、pnpm 11、JDK 17、Android SDK 36。非公開のクリーンなビル�
 ## 停止と復旧
 
 まず luna_policy の期限を過去に変更し、新規予約を止める。送信済み処理の取消や返金は保証できない。OWNER_LUNA_CONFIG を外し、手入力・同期・端末変換を再確認。pilot と owner_luna の許可は別管理。必要なら経路を閉じる。旧版への Worker 切り戻しは DO ライフサイクルとバインドの一致を確認した場合に限る。D1 と DO の内容は戻らず、旧 Worker はレシート付き書き込みを拒否するため、更新後は原則 AI 停止と前進修正を選ぶ。APK も code 2 に下げず、同署名のより大きい code で修正する。途中障害でもテーブル・許可・家族データを一括削除しない。
+
+## 今回の配布範囲と料金上限の根拠
+
+**この版の実 AI は文字・画像とも停止。** 手入力、端末での日本語 OCR、任意の画像加工、訂正、確定明細の家族同期が更新対象。端末は認証後の家族ごとの有効表示がない限り AI 送信を提示しない。有効表示は権限ではなく、送信時に再検証する。無効のままなら AI 用追加 DDL、秘密設定、予算行は不要。
+
+- [Azure のモデル表](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure) にある GPT-6 Luna の入力最大 922,000 を両方式の安全側の上限に採用。[画像の換算表](https://developers.openai.com/api/docs/guides/images-vision) の GPT-5.6 Luna の係数を転用しない。[Azure の画像ガイド](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/gpt-with-vision) でもこのモデルの換算上限は未確認。文字も UTF-8 のバイト数だけでは Azure 側の指示・スキーマ・内部書式を含む上限を証明できない。[OpenAI の事前計数](https://developers.openai.com/api/docs/guides/token-counting) は Responses 向け。Gateway 経由の Azure Chat Completions への適用は確認できていない。計数のため他社に原文を送らない。
+- 最低予約単価でも (922000 × 250 + 4096 × 750) nano USD = $0.233572。日額 $0.05 を $0.183572 超えるため、現在は boundsVerified や鍵があっても owner-bound.ts の独立検査で予約・送信できない。試験では上限の模擬値のみを差し替える。将来、方式別の上限根拠をレビューするまで解除しない。
+- 代替実証案（未実装、別承認必須）は1日1回、他の利用を止めた専用期間に、承認済み総残額から全コンテキスト分を先取りする方法。Gateway 日額設定は維持するが、集計後の抑止は単発の超過を防げない。最高適用単価で最大の超過を提示し、明示的に承認された場合だけ別の検証手順を設ける。残額不足、同時実行、当日既使用、結果不明なら拒否。通常版の上限は変更しない。
+- owner の AI 専用に provider 25秒、D1 完了期限30秒、Android 読取り33秒、通信全体35秒。予約には許可・セッション・予算の残り30秒超が必要。応答時にも権限を再検証。従来の API と合成プローブの期限は維持。これらは経過時間で、CPU 制限は別。タイムアウトしても課金済みの可能性がある。

@@ -1,3 +1,4 @@
+import { inputCeiling } from "./owner-bound";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { type Api, digest } from "./identity";
@@ -33,9 +34,12 @@ const active = `EXISTS(SELECT 1 FROM sessions s JOIN devices d ON s.device=d.id 
  WHERE s.id=?1 AND d.id=?2 AND u.id=?3 AND f.id=?4 AND f.deleting=0 AND d.revoked=0 AND u.disabled=0 AND s.revoked=0 AND s.expires>unixepoch())`;
 const sum = (since: string, extra = "1", field = "charged") =>
   `COALESCE((SELECT sum(${field}) FROM luna_usage WHERE created>=${since} AND ${extra}),0)`;
-const entitlement = `EXISTS(SELECT 1 FROM owner_luna o JOIN pilot p ON p.subject_tag=o.actor
- WHERE o.actor=?3 AND o.family=?4 AND p.slot IN(1,2) AND p.issuer='https://accounts.google.com' AND o.expires>unixepoch()+15)`;
-const ownerBudget = `AND ?13>unixepoch()+15 AND ${entitlement}
+const entitlement = (
+  seconds: 0 | 30,
+) => `EXISTS(SELECT 1 FROM owner_luna o JOIN pilot p ON p.subject_tag=o.actor
+ WHERE o.actor=?3 AND o.family=?4 AND p.slot IN(1,2) AND p.issuer='https://accounts.google.com' AND o.expires>unixepoch()+${seconds})`;
+const ownerBudget = `AND ?13>unixepoch()+30 AND expires>unixepoch()+30 AND ${entitlement(30)}
+ AND EXISTS(SELECT 1 FROM sessions WHERE id=?1 AND expires>unixepoch()+30)
  AND global_day<=50000000 AND global_month<=1550000000
  AND 50000000>=?11+${sum("unixepoch('now','start of day')")}
  AND EXISTS(SELECT 1 FROM owner_limits WHERE id=1
@@ -65,6 +69,7 @@ export function lunaRoutes(resolve: (env: Api["Bindings"]) => Provider | undefin
     const max = p[data.mode];
     if (!Number.isSafeInteger(max) || max <= 0 || max > 10000000) throw new HTTPException(503);
     const owner = "ownerExpires" in p ? p.ownerExpires : undefined;
+    if (owner && max < inputCeiling(data.mode)) throw new HTTPException(503);
     const probe = p.probe;
     if (
       probe &&
@@ -100,10 +105,17 @@ export function lunaRoutes(resolve: (env: Api["Bindings"]) => Provider | undefin
     if (reserved.meta.changes !== 1) throw new HTTPException(409);
     // An ambiguous response, cancellation or crash leaves the full charge. Never resend.
     try {
-      const { review, input, output } = await invoke(data, p.dispatch, p.gateway, max, p.decode);
+      const { review, input, output } = await invoke(
+        data,
+        p.dispatch,
+        p.gateway,
+        max,
+        p.decode,
+        !!owner,
+      );
       const done = await db
         .prepare(
-          `UPDATE luna_usage SET state='complete',input=?6,output=?7,charged=?8 WHERE job=?5 AND state='held' AND created>unixepoch()-15 AND ${active} AND EXISTS(SELECT 1 FROM luna_policy WHERE id=1 AND expires>unixepoch()) ${owner ? `AND ?9>unixepoch() AND ${entitlement}` : ""}`,
+          `UPDATE luna_usage SET state='complete',input=?6,output=?7,charged=?8 WHERE job=?5 AND state='held' AND created>unixepoch()-${owner ? 30 : 15} AND ${active} AND EXISTS(SELECT 1 FROM luna_policy WHERE id=1 AND expires>unixepoch()) ${owner ? `AND ?9>unixepoch() AND ${entitlement(0)}` : ""}`,
         )
         .bind(...valid, data.job, input, output, rate(input, output), ...(owner ? [owner] : []))
         .run();

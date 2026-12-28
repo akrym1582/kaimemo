@@ -57,7 +57,8 @@ async function request(path: string, method: string, body?: unknown, access?: st
     if (access) headers.Authorization = `DPoP ${access}`;
   }
   const signal = new AbortController();
-  const timeout = setTimeout(() => signal.abort(), 12000);
+  const analysis = owner && method === "POST" && /^\/v1\/families\/[0-9a-f-]{36}\/luna$/.test(path);
+  const timeout = setTimeout(() => signal.abort(), analysis ? 35000 : 12000);
   try {
     const options = {
       method,
@@ -67,7 +68,7 @@ async function request(path: string, method: string, body?: unknown, access?: st
     };
     const response =
       mode === "regular" || (owner && mode === "preview")
-        ? await workerRequest(origin, path, options, fetch, owner)
+        ? await workerRequest(origin, path, options, analysis ? sendAnalysis : fetch, owner)
         : await fetch(target, options);
     if (response.status === 401) throw new Reauthenticate();
     if (response.status === 403) throw new Denied();
@@ -143,3 +144,27 @@ export async function requestAdmission() {
     .strictObject({ receipt: z.string().regex(/^[a-f0-9]{32}$/), expires: z.int() })
     .parse(await request("/enroll/request", "POST", { idToken }));
 }
+
+// RN NetworkingModule copies XMLHttpRequest.timeout into OkHttp's call
+// timeout. Use this transport only after the owner Worker route check.
+const sendAnalysis: typeof fetch = (url, options) =>
+  new Promise<Response>((resolve, reject) => {
+    const req = new XMLHttpRequest();
+    const fail = () => reject(Error("Analysis unavailable"));
+    req.open("POST", String(url));
+    req.timeout = 35000;
+    for (const [key, value] of Object.entries(options?.headers as Record<string, string>))
+      req.setRequestHeader(key, value);
+    req.onerror = req.onabort = req.ontimeout = fail;
+    req.onload = () => {
+      if (req.status < 200 || req.status >= 300 || (req.responseURL && req.responseURL !== url)) {
+        if (req.status === 401 || req.status === 403 || req.status === 409)
+          return resolve(new Response(null, { status: req.status }));
+        return fail();
+      }
+      resolve(new Response(req.responseText, { status: req.status }));
+    };
+    if (options?.signal?.aborted) return fail();
+    options?.signal?.addEventListener("abort", () => req.abort(), { once: true });
+    req.send(String(options?.body));
+  });

@@ -18,7 +18,7 @@ import type { FamilyStore } from "./store";
 export const releaseOrigin = Symbol();
 export const ownerRelease = Symbol();
 export type Bindings = {
-  [ownerRelease]?: true;
+  [ownerRelease]?: {analysis:boolean};
   [releaseOrigin]?: string;
   DB: D1Database;
   MASKED: R2Bucket;

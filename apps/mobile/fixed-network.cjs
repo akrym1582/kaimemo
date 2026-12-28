@@ -10,6 +10,9 @@ module.exports = function fixedNetwork(config, { origin }) {
     const bounds = ["regular", "local", "owner", "upgrade"].includes(process.env.EXPO_PUBLIC_MODE)
       ? ".connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS).readTimeout(12, java.util.concurrent.TimeUnit.SECONDS).writeTimeout(12, java.util.concurrent.TimeUnit.SECONDS).callTimeout(15, java.util.concurrent.TimeUnit.SECONDS)"
       : "";
+    const longerRead = ["owner", "upgrade"].includes(process.env.EXPO_PUBLIC_MODE)
+      ? 'if (chain.request().method == "POST" && url.encodedPath.matches(Regex("/v1/families/[0-9a-f-]{36}/luna"))) chain.withReadTimeout(33, java.util.concurrent.TimeUnit.SECONDS).proceed(chain.request()) else '
+      : "";
     const provider = "com.facebook.react.modules.network.OkHttpClientProvider";
     main.contents = main.contents.replace(
       anchor,
@@ -22,7 +25,7 @@ module.exports = function fixedNetwork(config, { origin }) {
           if (!(url.isHttps && url.host == "${host}" && ${ports} && url.username.isEmpty() && url.password.isEmpty())) {
             throw java.io.IOException("Unexpected origin")
           }
-          chain.proceed(chain.request())
+          ${longerRead}chain.proceed(chain.request())
         }.build()
     }`,
     );

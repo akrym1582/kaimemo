@@ -7,6 +7,8 @@ import { generateKeyPair, exportJWK, calculateJwkThumbprint, SignJWT } from "jos
 import { interpret } from "@kaimemo/domain";
 import { type Bindings, digest, issue } from "./identity";
 import release from "./owner";
+import * as bounds from "./owner-bound";
+import { invoke, submission } from "./luna-provider";
 import { ownerCapability } from "./luna-gateway";
 import luna from "./luna.sql?raw";
 import extra from "./owner.sql?raw";
@@ -109,12 +111,12 @@ test("owner entry: pre-upgrade pilot token, signed DPoP, D1 grant, text/image, b
       "CREATE TABLE users(id TEXT,disabled INTEGER);",
       "CREATE TABLE sessions(id TEXT,device TEXT,revoked INTEGER,expires INTEGER);",
       "CREATE TABLE devices(id TEXT,user_id TEXT,revoked INTEGER,jkt TEXT);",
-      "CREATE TABLE families(id TEXT,deleting INTEGER);",
+      "CREATE TABLE families(id TEXT,deleting INTEGER,name TEXT);",
       "CREATE TABLE members(family TEXT,user_id TEXT,role TEXT,PRIMARY KEY(family,user_id));",
       "INSERT INTO users VALUES('u',0);",
       "INSERT INTO devices VALUES('d','u',0,'');",
       "INSERT INTO sessions VALUES('s','d',0,unixepoch()+900);",
-      "INSERT INTO families VALUES('f',0);",
+      "INSERT INTO families VALUES('f',0,'test');",
       "INSERT INTO members VALUES('f','u','member');",
     ].join("\n"),
   );
@@ -167,9 +169,22 @@ test("owner entry: pre-upgrade pilot token, signed DPoP, D1 grant, text/image, b
     settings: Parameters<typeof release.fetch>[1] = conf,
     family = "f",
   ) {
-    const url = pins.origin + "/v1/families/" + family + "/luna";
+    return signed("/v1/families/" + family + "/luna", settings, {
+      mode,
+      job,
+      consent: mode + "-v1",
+      ...(mode === "text" ? { text } : { image: png, mime: "image/png" }),
+    });
+  }
+  async function signed(
+    path: string,
+    settings: Parameters<typeof release.fetch>[1],
+    data?: unknown,
+  ) {
+    const url = pins.origin + path;
+    const method = data ? "POST" : "GET";
     const proof = await new SignJWT({
-      htm: "POST",
+      htm: method,
       htu: url,
       jti: crypto.randomUUID(),
       iat: Math.floor(Date.now() / 1000),
@@ -179,29 +194,70 @@ test("owner entry: pre-upgrade pilot token, signed DPoP, D1 grant, text/image, b
       .sign(privateKey);
     return release.fetch(
       new Request(url, {
-        method: "POST",
+        method,
         headers: {
           "Content-Type": "application/json",
           Authorization: "DPoP " + access,
           DPoP: proof,
         },
-        body: JSON.stringify({
-          mode,
-          job,
-          consent: mode + "-v1",
-          ...(mode === "text" ? { text } : { image: png, mime: "image/png" }),
-        }),
+        body: JSON.stringify(data),
       }),
       settings,
     );
   }
   try {
+    const me = await signed("/v1/me", conf);
+    assert.equal(me.status, 200);
+    assert.equal(
+      (await me.json<{ families: { analysis?: boolean }[] }>()).families[0].analysis,
+      undefined,
+    );
+    const line = { name: "牛乳", quantity: 1, size: 500, unit: "ml" };
+    const purchase = {
+      op: crypto.randomUUID(),
+      id: crypto.randomUUID(),
+      base: 0,
+      value: {
+        kind: "purchase",
+        date: "2026-12-20",
+        shop: "テスト店",
+        status: "confirmed",
+        lines: [{ ...line, yen: 108 }],
+        receipt: {
+          time: "09:00",
+          total: 108,
+          lines: [{ ...line, rate: "8", tax: "外税", gross: 100, discount: 0 }],
+        },
+      },
+    };
+    const ledger = "/v1/families/f/operations";
+    for (let i = 0; i < 2; i++) assert.equal((await signed(ledger, base, purchase)).status, 200);
+    assert.equal(
+      (
+        await signed(ledger, base, {
+          ...purchase,
+          value: { ...purchase.value, lines: [{ ...line, yen: 109 }] },
+        })
+      ).status,
+      400,
+    );
+    const rows = await signed("/v1/families/f/changes", base);
+    assert.deepEqual(await rows.json(), [{ id: purchase.id, value: purchase.value, version: 1 }]);
     assert.equal((await call("text", undefined, base)).status, 503);
     assert.equal((await call("text", undefined, { ...conf, LOCAL_TEST_JWK: "bad" })).status, 404);
     assert.equal((await call("text", undefined, conf, "other")).status, 403);
+    for (const mode of ["text", "image"]) {
+      assert.equal(bounds.inputCeiling(mode as "text" | "image"), 922000);
+      assert.equal((await call(mode)).status, 503);
+    }
+    assert.equal(await DB.prepare("SELECT count(*) AS n FROM luna_usage").first("n"), 0);
+    vi.spyOn(bounds, "inputCeiling").mockReturnValue(64000);
     assert.equal((await call("text")).status, 409);
     assert.equal(calls, 0);
     await DB.exec("INSERT INTO owner_luna VALUES('u','f',unixepoch()+900);");
+    await DB.exec("UPDATE owner_luna SET expires=unixepoch()+29;");
+    assert.equal((await call("text")).status, 409);
+    await DB.exec("UPDATE owner_luna SET expires=unixepoch()+900;");
     const job = crypto.randomUUID();
     assert.equal((await call("text", job)).status, 200);
     assert.equal((await call("text", job)).status, 409);
@@ -221,5 +277,51 @@ test("owner entry: pre-upgrade pilot token, signed DPoP, D1 grant, text/image, b
     );
   } finally {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   }
 });
+
+test.each(["text", "image"])(
+  "owner %s deadline includes response decoding, one attempt only",
+  async (mode) => {
+    vi.useFakeTimers();
+    try {
+      const input = submission.parse({
+        mode,
+        job: crypto.randomUUID(),
+        consent: mode + "-v1",
+        ...(mode === "text" ? { text } : { image: png, mime: "image/png" }),
+      });
+      const p = ownerCapability(token, JSON.stringify(azureRecord()));
+      assert.ok(p);
+      let calls = 0,
+        aborted = 0;
+      const send = (delay: number) =>
+        invoke(
+          input,
+          async (_id, _input, { signal }) => {
+            calls++;
+            signal.addEventListener("abort", () => {
+              aborted++;
+            });
+            await new Promise((resolve) => setTimeout(resolve, delay));
+            return Response.json(chatResponse());
+          },
+          "kaimemo",
+          64000,
+          p.decode,
+          true,
+        );
+      const ok = send(12000);
+      await vi.advanceTimersByTimeAsync(12001);
+      assert.equal((await ok).review.total, 600);
+      const rejected = assert.rejects(send(26000), /Provider deadline/);
+      await vi.advanceTimersByTimeAsync(25001);
+      await rejected;
+      assert.equal(calls, 2);
+      assert.equal(aborted, 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);

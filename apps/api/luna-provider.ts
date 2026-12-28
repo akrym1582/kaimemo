@@ -140,6 +140,7 @@ export async function invoke(
   gateway: string,
   maximum: number,
   decode = decodeResponses,
+  owner = false,
 ) {
   if (gateway !== "kaimemo" && gateway !== "local-simulation") throw Error("gateway");
   const data = await bounded(
@@ -159,7 +160,7 @@ export async function invoke(
         throw Error("unconfirmed");
       return decode(await readBounded(r.body, 65536));
     },
-    s.mode === "image" ? 9000 : 7500,
+    owner ? 25000 : s.mode === "image" ? 9000 : 7500,
   );
   const { input, output, total } = data;
   if (total !== input + output || input > maximum) throw Error("meter");

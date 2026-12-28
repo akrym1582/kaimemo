@@ -44,6 +44,7 @@ if [[ $EXPO_PUBLIC_MODE == demo ]]; then
 fi
 ./gradlew :app:assembleRelease -PreactNativeArchitectures="$abi" --max-workers=2 --no-daemon
 if [[ $EXPO_PUBLIC_MODE == owner ]];then
+ trap 'echo "Owner APK check failed at line $LINENO" >&2' ERR
  apk=app/build/outputs/apk/release/app-release-unsigned.apk
  dir=../../../evidence/owner
  mkdir -p "$dir"

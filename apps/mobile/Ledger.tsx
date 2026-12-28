@@ -50,8 +50,14 @@ function form(row?: Row) {
 const money = (n: number) => `${n.toLocaleString("ja-JP")} 円`;
 const numeric = (s: string) =>
   /^\d+$/.test(s.normalize("NFKC")) ? Number(s.normalize("NFKC")) : NaN;
-type Props = { family: string | null; name: string; start: boolean; close: () => void };
-export function Ledger({ family, name, start, close }: Props) {
+type Props = {
+  analysis?: boolean;
+  family: string | null;
+  name: string;
+  start: boolean;
+  close: () => void;
+};
+export function Ledger({ family, name, start, close, analysis }: Props) {
   const demo = mode === "demo" || mode === "offline";
   const incoming = useShare();
   const dark = useColorScheme() === "dark";
@@ -471,6 +477,7 @@ export function Ledger({ family, name, start, close }: Props) {
             {book?.conflicts.map(conflict)}
             {existing && book ? (
               <Receipt
+                analysis={analysis}
                 existing={existing}
                 family={family}
                 rows={rows}
@@ -571,6 +578,7 @@ export function Ledger({ family, name, start, close }: Props) {
                     action(copy.flyer, () => go("特売"))}
                   {tab === "取込" && (
                     <Receipt
+                      analysis={analysis}
                       key={book.scan?.job ?? "empty"}
                       family={family}
                       rows={rows}

@@ -44,6 +44,7 @@ const device = requireNativeModule<{
 type Props = {
   existing?: Row;
   family: string | null;
+  analysis?: boolean;
   rows: Row[];
   scan?: Scan;
   batch?: Draft[];
@@ -58,8 +59,8 @@ type Props = {
   cameraStart: boolean;
 };
 const setting = "receipt.method.v1";
-const local = mode === "offline";
-const explanation = local
+const offline = mode === "offline";
+const disclosure = offline
   ? "端末内で日本語を読み取ります。AI は未設定です。写真や文字は送信しません。原本と下書きは24時間で削除対象です。"
   : owner
     ? "端末での読み取りは無料です。AI は確認した文字または画像を Cloudflare AI Gateway 経由で Azure の GPT-6 Luna に送ります。費用が発生し、一時保持される場合があります。個人情報を除いてください。確定した明細は家族と共有します。"
@@ -118,6 +119,7 @@ export function Receipt(props: Props) {
 }
 function Reader({
   family,
+  analysis,
   existing,
   scan,
   manual,
@@ -133,6 +135,11 @@ function Reader({
   back,
   open,
 }: Props & { open?: (id: string) => void }) {
+  const local = offline || (owner && analysis !== true);
+  const explanation =
+    owner && local
+      ? "AI は利用停止中です。画像と原文は端末だけに保存し、確定した明細を家族に共有します。"
+      : disclosure;
   const demo = mode === "demo";
   const dark = useColorScheme() === "dark",
     ink = dark ? "#EDF4FF" : "#132848",
@@ -411,12 +418,12 @@ function Reader({
     Alert.alert(
       duplicate
         ? "同じ購入の可能性があります"
-        : local
+        : offline
           ? "端末の支出に登録"
           : demo
             ? "練習の支出に登録"
             : "家族の支出に登録",
-      `${v.shop}　${computed.total}円\n${existing ? "明細と税区分を更新します。" : local ? "端末内のみ。原本と初回候補は24時間・最新10件まで。" : demo ? "この端末だけに保存します。見本の原文と初回候補は取込から24時間で削除対象になります。" : "原画像・原文・初回候補は端末のみ、取込から24時間・最新10件まで。家族には共有されません。"}`,
+      `${v.shop}　${computed.total}円\n${existing ? "明細と税区分を更新します。" : offline ? "端末内のみ。原本と初回候補は24時間・最新10件まで。" : demo ? "この端末だけに保存します。見本の原文と初回候補は取込から24時間で削除対象になります。" : "原画像・原文・初回候補は端末のみ、取込から24時間・最新10件まで。家族には共有されません。"}`,
       [
         { text: "戻る" },
         {
@@ -540,7 +547,7 @@ function Reader({
           original={scan.image}
           offline={local}
           busy={!!busy}
-          allowLocal={owner}
+          allowLocal={owner && !local}
           accept={(png, onDevice) =>
             guard(local || onDevice ? "端末で読み取り中…" : "画像 AI で解析中…", async () => {
               if (local || onDevice) {
@@ -792,11 +799,13 @@ function Reader({
                   レシート全体を枠に合わせてください
                 </Text>
                 <Text style={{ color: "white" }}>
-                  {local
-                    ? "端末内で読み取り ・ 外部送信なし"
-                    : owner
-                      ? "日本語 OCR ・ 送信前に確認"
-                      : "合成画像のみ ・ 日本語 OCR 同梱"}
+                  {owner && local
+                    ? "端末 OCR ・ AI 停止中"
+                    : local
+                      ? "端末内で読み取り ・ 外部送信なし"
+                      : owner
+                        ? "日本語 OCR ・ 送信前に確認"
+                        : "合成画像のみ ・ 日本語 OCR 同梱"}
                 </Text>
               </View>
               {button("レシートを撮る", showCamera, true)}
@@ -804,6 +813,7 @@ function Reader({
             </>
           )}
           {button("手入力で登録", manual)}
+          {owner && local && note(explanation)}
           {!camera && preferences()}
           {note(
             local
@@ -960,6 +970,7 @@ function Reader({
                 </View>
               )}
               {owner &&
+                !local &&
                 source === undefined &&
                 button("AI に送らず端末で明細を作る", () =>
                   guard("端末で変換中…", () => analyze(scan, undefined, true)),
@@ -975,6 +986,7 @@ function Reader({
                   true,
                 )}
               {!!error &&
+                !local &&
                 button("新しい解析で再試行", () =>
                   guard("AI 再試行", () =>
                     persist({ type: "retry", job: scan.job, next: Crypto.randomUUID() }),

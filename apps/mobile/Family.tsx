@@ -22,7 +22,13 @@ import { identity } from "./session";
 import { manualOnly, mode, standalone, owner } from "./mode";
 import { api, Denied, forget, login, requestAdmission, Reauthenticate, restore } from "./session";
 
-type Family = { name: string; id: string; deleting?: number; role: "owner" | "member" };
+type Family = {
+  analysis?: boolean;
+  name: string;
+  id: string;
+  deleting?: number;
+  role: "owner" | "member";
+};
 type Me = { device: string; devices: { id: string }[]; families: Family[] };
 type Member = { role: string; user_id: string };
 const qrPrefix = "kaimemo:invite:";

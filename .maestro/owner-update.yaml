@@ -16,6 +16,7 @@ appId: jp.kaimemo.manual
     element: OCR 設定 ・ 端末
 - tapOn: OCR 設定 ・ 端末
 - scrollUntilVisible:
-    element: 画像 OCR を選択
+    element: 画像を確認してから OCR
+- assertNotVisible: 画像 OCR を選択
 - takeScreenshot: owner-settings
 - stopApp

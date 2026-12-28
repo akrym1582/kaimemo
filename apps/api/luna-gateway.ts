@@ -133,7 +133,7 @@ export function ownerCapability(
       input * a.inputNanoUsd + output * a.outputNanoUsd;
     if (
       a.verifiedAt > now ||
-      a.expires <= now + 15 ||
+      a.expires <= now + 30 ||
       a.expires - a.verifiedAt > 7 * 86400 ||
       rate(a.image, outputLimit) >= 25000000
     )
