@@ -43,7 +43,7 @@ test("家族試用の設定不足・ID混同・不正な接続先・試験鍵は
   try {
     process.env = { NODE_ENV: "test", ...proposed };
     assert.throws(() => app(), /disabled pending approval/);
-    process.env = { ...proposed, EXPO_PUBLIC_MODE: "owner" };
+    process.env = { NODE_ENV: "test", ...proposed, EXPO_PUBLIC_MODE: "owner" };
     assert.throws(() => app(), /disabled pending approval/);
     process.env = { NODE_ENV: "test", EXPO_PUBLIC_MODE: "demo" };
     const demo = app();
