@@ -44,7 +44,8 @@ export function azureDispatch(
   token: string,
   transport: typeof fetch,
 ): Dispatch {
-  const url = `https://gateway.ai.cloudflare.com/v1/${pins.account}/kaimemo/azure-openai/${pins.resource}/${pins.deployment}/chat/completions?api-version=${apiVersion}`;
+  const { deployment } = pins;
+  const url = `https://gateway.ai.cloudflare.com/v1/${pins.account}/kaimemo/azure-openai/${pins.resource}/${deployment}/chat/completions?api-version=${apiVersion}`;
   return async (id, request, { signal, gateway }) => {
     if (
       id !== model ||
@@ -73,6 +74,8 @@ export function azureDispatch(
         "cf-aig-max-attempts": "1",
       },
       body: JSON.stringify({
+        // Gateway model policies also inspect the JSON body.
+        model: deployment,
         messages: [
           { role: "developer", content: request.instructions },
           { role: "user", content: [content] },

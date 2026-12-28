@@ -384,7 +384,10 @@ test("Azure only via authenticated named Gateway with stored provider credential
       });
       const req = requestFor(s);
       const { name, strict, schema } = req.text.format;
-      assert.deepEqual(JSON.parse(String(init.body)), {
+      const body = JSON.parse(String(init.body));
+      assert.equal(body.model, new URL(String(url)).pathname.split("/").at(-3));
+      assert.deepEqual(body, {
+        model: pins.deployment,
         messages: [
           { role: "developer", content: req.instructions },
           {
@@ -531,6 +534,10 @@ test.each(["unified", "azure"])(
       if (res.status === 503) assert.deepEqual(await res.json(), { error: "request rejected" });
       return res.status;
     };
+    for (const payload of [input, image]) {
+      assert.equal(await send({ ...payload, model: "other" }), 400);
+      assert.equal(await send({ ...payload, deployment: "other" }), 400);
+    }
     assert.equal(await send({ ...input, text: ["合計100円"] }), 403);
     assert.equal(calls, 0);
     assert.equal(await send(input), 503);

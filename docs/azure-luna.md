@@ -6,7 +6,13 @@
 
 - [Cloudflare の Azure 専用仕様](https://developers.cloudflare.com/ai-gateway/usage/providers/azureopenai/) に合わせ、固定ホスト gateway.ai.cloudflare.com の /v1/{account}/kaimemo/azure-openai/{resource}/{deployment}/chat/completions?api-version=2025-04-01-preview に POST。Azure のエンドポイントや任意 URL には転送しない。[Worker バインディング](https://developers.cloudflare.com/ai-gateway/usage/worker-binding-methods/) の AI.run や gateway メソッドではこのパスの Azure 認証を確認できず、専用経路で fetch を1回だけ行う。Responses や別モデルへの代替なし。
 - [Microsoft のモデル表](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure?pivots=azure-openai) には gpt-6-luna（2026-09-22）の画像入力、Chat Completions、構造化出力の記載がある。[推論モデルの制約](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning) に合わせ tools なし、reasoning_effort は low、max_completion_tokens は推論込み4096。文字か確認済み PNG の data URI の一方を送り、response_format に strict JSON Schema を指定する。
-- **日付付き API 版は候補であり互換性未確認。** [Azure API の変更履歴](https://learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle) の日付版を固定した。Cloudflare の例の 2023-05-15 は構造化出力前で、[現在の Microsoft リファレンス](https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/chat) は v1 形式。対象デプロイで日付版、developer ロール、store:false、画像と strict の併用、推論上限、応答モデル名が使えることを事前に確認できない間は versionVerified を設定しない。別版が必要ならレビューを経てコードと試験を更新する。エラー時に版を切り替えない。
+- [Cloudflare の Azure SDK 例](https://developers.cloudflare.com/ai-gateway/usage/providers/azureopenai/) と同様に、Worker が承認済みの deployment を URL と本文の model に共通で使う。モデル名を検査する Gateway ポリシーでは、URL だけ指定して本文から model を省略すると拒否された。アプリからの model・deployment 指定は受け付けない。
+
+## 確認した範囲
+
+認証付き Gateway へ直接、合成テキストと合成 PNG をそれぞれ low で送った試験では、日付版 2025-04-01-preview の Chat Completions で両方とも成功した。構造化した明細と利用量を受け取り、応答のモデル名は既存の検査に適合した。数量と同額の別明細も照合した。小計・税額は明細からの計算値で、印刷値の読み取りは未測定。
+
+この結果は通常版 Worker を経由した実接続や端末からの一貫試験、実家族・実レシート、実請求の確認を含まない。対象デプロイや API 版を変更する際は [Azure API の変更履歴](https://learn.microsoft.com/en-us/azure/foundry/openai/api-version-lifecycle) と互換性を改めて確認し、エラー時も自動で版を切り替えない。
 
 ## 管理者が承認前に確認する項目
 
@@ -23,4 +29,4 @@
 
 隔離 D1 に luna.sql と期限付き luna_policy を準備し、本人・全体の日月各上限は50000000ナノ米ドル以下、画像1枚、バイト上限も指定。認証・所属・DPoP を確認し、D1 で全期間各方式1回、1回 US$0.025 未満・合計 US$0.05 以下を送信前に原子的に予約する。台帳は途中で消去しない。文字が正常なら画像へ。成功時は prompt_tokens と completion_tokens を total_tokens と照合し保守単価で記帳する。実際の Azure 請求と別に照合する。2044、429、時間切れ、未知の形式、上限超過では全額予約を残し再送せず試験を終了する。画像・原文・応答 ID・トークンは台帳に残さない。
 
-ローカルは pnpm test と pnpm test:security を使用。Azure の HTTP はテストダブルだけ。実際の認証、利用料、処理時間、実機→Azure の精度は未検証。
+ローカルは pnpm test と pnpm test:security を使用。Azure の HTTP はテストダブルだけ。Worker 経由の実認証・処理時間・請求・実機での精度は未検証。
