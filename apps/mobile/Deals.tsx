@@ -1,6 +1,6 @@
 import { flyerResult, savedClipping, type Listing } from "@kaimemo/contracts";
 import { japanTime } from "@kaimemo/domain";
-import { blank, evaluate, hints, key, valid } from "../../packages/domain/deals";
+import { blank, evaluate, hints, key, valid, recent } from "../../packages/domain/deals";
 import { useState, useRef, useEffect } from "react";
 import {
   Alert,
@@ -14,21 +14,32 @@ import {
 } from "react-native";
 import { requireNativeModule } from "expo";
 import { digestStringAsync, CryptoDigestAlgorithm, randomUUID } from "expo-crypto";
+import { CameraView, useCameraPermissions } from "expo-camera";
 import { Photo } from "./Photo";
 import { decimal } from "./number";
 import { api, Denied, Reauthenticate } from "./session";
 import type { Offers as Legacy } from "./Offers";
 type Pixels = { image: string; raw: string; positions: string };
 const device = requireNativeModule<{
+  scanPhoto(photo: unknown, vision: boolean): Promise<Pixels>;
   pickReceipt(flyer: boolean): Promise<string | null>;
   flyerSource(uri: string, version: number): Promise<{ data: string; pdf: boolean; pages: number }>;
   flyerPage(data: string, pdf: boolean, index: number): Promise<Pixels>;
   readPrepared(png: string): Promise<string>;
 }>("KaimemoDevice");
 type Props = Parameters<typeof Legacy>[0];
-type Form = Omit<Listing, "size" | "count" | "yen"> & { size: string; count: string; yen: string };
+type Form = Omit<Listing, "size" | "count" | "yen" | "maxCount" | "minSpend"> & {
+  size: string;
+  count: string;
+  yen: string;
+  maxCount: string;
+  minSpend: string;
+};
 const form = (o: Listing): Form => ({
   ...o,
+  maxCount: String(o.maxCount || ""),
+  minSpend: String(o.minSpend || ""),
+  member: o.member ?? "?",
   size: String(o.size || ""),
   count: String(o.count || ""),
   yen: String(o.yen || ""),
@@ -44,6 +55,9 @@ const same = (a: Listing, b: Listing) =>
   a.yen === b.yen &&
   a.start === b.start &&
   a.end === b.end &&
+  a.member === b.member &&
+  (a.maxCount || 0) === (b.maxCount || 0) &&
+  (a.minSpend || 0) === (b.minSpend || 0) &&
   a.terms === b.terms &&
   a.weekday === b.weekday &&
   a.tax === b.tax;
@@ -84,7 +98,12 @@ export function Offers({
     entries = current?.listings ?? [];
   const until = flyerUntil ?? 0;
   const enabled = until * 1000 > Date.now() + 35000;
+  const camera = useRef<CameraView>(null);
+  const [taking, open] = useState(false),
+    [ready, setReady] = useState(false),
+    [permission, request] = useCameraPermissions();
   const manual = source === "manual";
+  const history = recent(rows, now);
   useEffect(() => {
     alive.current = true;
     const update = () => tick(japanTime());
@@ -105,11 +124,12 @@ export function Offers({
     top();
   }
   function run(label: string, fn: () => Promise<void>) {
-    if (lock.current) return;
+    if (lock.current || !alive.current) return;
     lock.current = true;
     setBusy(label);
     void fn()
       .catch((e) => {
+        if (label === "AI で解析中") ask(false);
         if (e instanceof Denied || e instanceof Reauthenticate) refresh();
         if (alive.current)
           Alert.alert(
@@ -186,10 +206,12 @@ export function Offers({
       </View>
     );
   }
-  async function create(local: boolean) {
-    const uri = local ? null : await device.pickReceipt(true);
-    if (!local && !uri) return;
-    const file = uri ? await device.flyerSource(uri, 0) : { data: "manual", pdf: false, pages: 1 };
+  async function create(local: boolean, image?: string) {
+    const uri = local || image ? null : await device.pickReceipt(true);
+    if (!local && !image && !uri) return;
+    const file = uri
+      ? await device.flyerSource(uri, 0)
+      : { data: image ?? "manual", pdf: false, pages: 1 };
     const hash = await digestStringAsync(CryptoDigestAlgorithm.SHA256, file.data);
     if (!alive.current) return;
     await persist({
@@ -210,13 +232,60 @@ export function Offers({
       edit(form(blank));
     }
   }
-  if (busy) return text(busy, true);
+  if (taking)
+    return (
+      <View style={card}>
+        <CameraView
+          ref={camera}
+          style={{ height: 300 }}
+          onCameraReady={() => setReady(true)}
+          onMountError={() => {
+            open(false);
+            Alert.alert("撮影できません");
+          }}
+        />
+        {ready &&
+          btn(
+            "撮影する",
+            () =>
+              run("写真を準備中", async () => {
+                const shot = await camera.current?.takePictureAsync({ pictureRef: true });
+                if (!shot) throw Error();
+                try {
+                  const { image } = await device.scanPhoto(shot, true);
+                  if (alive.current) {
+                    open(false);
+                    await create(false, image);
+                  }
+                } finally {
+                  shot.release();
+                }
+              }),
+            true,
+          )}
+        {btn("撮影をやめる", () => open(false))}
+      </View>
+    );
+  if (busy)
+    return (
+      <Text accessibilityLiveRegion="polite" style={{ color, fontWeight: "bold", fontSize: 18 }}>
+        {busy}
+      </Text>
+    );
   if (!doc || !source || !current)
     return (
       <View style={card}>
         {text("いつもの買い物と比べる", true)}
         {text("家族の直近90日の購入履歴をこの端末で照合します。")}
         {btn("画像・PDF を選ぶ", () => run("チラシを開いています", () => create(false)), true)}
+        {btn("チラシを撮る", () =>
+          run("カメラを準備中", async () => {
+            if (permission?.granted || (await request()).granted) {
+              setReady(false);
+              open(true);
+            } else Alert.alert("カメラの許可が必要です", "画像を選ぶか手入力でも利用できます。");
+          }),
+        )}
         {btn("特売を手入力", () => run("準備中", () => create(true)))}
         {text(
           "JPEG・PNG・PDF（Android 11 以上、5ページまで）。4 MB以内。原稿と候補はこの端末だけに最長24時間保存。",
@@ -225,15 +294,18 @@ export function Offers({
     );
   if (Date.now() >= doc.expires) return text("保存期限が過ぎました。家計簿を更新してください。");
   function store(list: Listing[], sent?: true, revision = current?.revision ?? 0) {
-    return persist({ type: "listings", id: doc!.id, index, revision, entries: list, sent });
+    if (!doc) throw Error("No flyer");
+    return persist({ type: "listings", id: doc.id, index, revision, entries: list, sent });
   }
   function save(verified: boolean) {
-    if (!draft) return;
+    if (!draft || !doc || !current) return;
     const parsed = savedClipping.safeParse({
       ...draft,
       name: draft.name.trim(),
       shop: draft.shop.trim(),
       terms: draft.terms.trim(),
+      maxCount: decimal(draft.maxCount || "0"),
+      minSpend: decimal(draft.minSpend || "0"),
       size: decimal(draft.size || "0"),
       count: decimal(draft.count || "0"),
       yen: decimal(draft.yen || "0"),
@@ -244,11 +316,11 @@ export function Offers({
     if (!parsed.success || !parsed.data.name || (verified && !valid(parsed.data)))
       return Alert.alert(
         "入力を確認",
-        "店名、商品名、税込の合計価格、容量と単位、点数（1〜99）、開始・終了日時、曜日、条件を確認してください。金額は整数で入力します。",
+        "店名、商品名、税込の合計価格、容量と単位、点数（1〜99）、開始・終了日時、曜日、条件を確認してください。会員条件や購入上限も確認してください。金額は整数で入力します。",
       );
     const o = parsed.data;
     if (
-      doc!.pages.some((p, i) =>
+      doc.pages.some((p, i) =>
         p.listings?.some((v, j) => (index !== i || entry !== j) && same(v, o)),
       )
     )
@@ -262,8 +334,16 @@ export function Offers({
   }
   if (draft) {
     const editField = (label: string, k: keyof Form, numeric = false) =>
-      field(label, String(draft[k]), (s) => edit({ ...draft, [k]: s }), numeric);
-    function options<K extends "tax" | "unit" | "weekday">(k: K, values: Form[K][]) {
+      field(
+        label,
+        String(draft[k]),
+        (s) => edit({ ...draft, [k]: s, ...(k === "name" ? { historyName: undefined } : {}) }),
+        numeric,
+      );
+    function options<K extends "tax" | "unit" | "weekday" | "member">(
+      k: K,
+      values: NonNullable<Form[K]>[],
+    ) {
       return (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
           {values.map((v) =>
@@ -292,6 +372,25 @@ export function Offers({
           </>
         )}
         {editField("商品名", "name")}
+        {draft.historyName
+          ? btn("履歴の「" + draft.historyName + "」との照合を外す", () =>
+              edit({ ...draft, historyName: undefined }),
+            )
+          : !!key(draft.name) &&
+            !history.has(key(draft.name)) &&
+            [...history.entries()]
+              .filter(
+                ([n]) =>
+                  key(draft.name).length >= 2 &&
+                  n.length >= 2 &&
+                  (n.includes(key(draft.name)) || key(draft.name).includes(n)),
+              )
+              .slice(0, 3)
+              .map(([, p]) =>
+                btn("履歴の「" + p[0].name + "」と照合", () =>
+                  edit({ ...draft, historyName: p[0].name }),
+                ),
+              )}
         {editField("店舗", "shop")}
         {editField("メーカー", "maker")}
         {editField("1点の容量・個数", "size", true)}
@@ -304,8 +403,12 @@ export function Offers({
         {editField("終了", "end")}
         {text("対象曜日")}
         {options("weekday", ["毎日", "月", "火", "水", "木", "金", "土", "日", "?"])}
-        {editField("会員・数量制限・併買などの条件", "terms")}
-        {btn("条件なしと確認", () => edit({ ...draft, terms: "条件なし" }))}
+        {text("会員条件")}
+        {options("member", ["会員限定", "制限なし", "?"])}
+        {editField("購入上限（点・制限なしは空欄）", "maxCount", true)}
+        {editField("ほかに必要な購入額（円）", "minSpend", true)}
+        {editField("併買などの条件", "terms")}
+        {btn("ほかの条件なし", () => edit({ ...draft, terms: "条件なし" }))}
         {btn("原稿と照合して保存", () => save(true), true)}
         {btn("要確認で保存", () => save(false))}
         {entry >= 0 &&
@@ -326,7 +429,7 @@ export function Offers({
         {vision ? (
           <>
             {text(
-              "このページだけを Cloudflare AI Gateway 経由で Azure GPT-6 Luna に送ります。一時保持と費用の可能性があります。個人情報は黒塗りしてください。購入履歴は送りません。",
+              "選んだ範囲の画像だけを Cloudflare AI Gateway 経由で Azure GPT-6 Luna に送ります。一時保持と費用の可能性があります。個人情報は黒塗りしてください。購入履歴は送りません。",
             )}
             <Photo
               busy={!!busy}
@@ -337,15 +440,26 @@ export function Offers({
                 run(local ? "端末で読取中" : "AI で解析中", async () => {
                   if (local) {
                     const raw = await device.readPrepared(png);
-                    await store([...entries, ...hints(raw, "")].slice(0, 20));
+                    const list = [...entries];
+                    for (const o of hints(raw, ""))
+                      if (list.length < 20 && !list.some((a) => same(a, o))) list.push(o);
+                    await store(list);
                     back();
                     return;
                   }
-                  if (!enabled || current.sent || !current.job) throw Error();
+                  if (
+                    !enabled ||
+                    current.sent ||
+                    !current.job ||
+                    AppState.currentState !== "active"
+                  )
+                    throw Error();
                   const revision = current.revision ?? 0;
                   await store(entries, true);
-                  if (!alive.current || Date.now() + 35000 >= Math.min(doc.expires, until * 1000))
-                    return;
+                  if (!alive.current) return;
+                  if (Date.now() + 35000 >= Math.min(doc.expires, until * 1000))
+                    throw Error("expired");
+                  if (AppState.currentState !== "active") throw Error("paused");
                   const result = await api("/families/" + family + "/luna", "POST", {
                     job: current.job,
                     mode: "image",
@@ -405,20 +519,28 @@ export function Offers({
       (p.listings ?? []).map((o, j) => {
         const id = i + "-" + j,
           q = single === id ? 1 : o.count;
-        return { i, j, id, o, q, ...evaluate(o, rows, now, date(target) || now, q, check === id) };
+        return {
+          i,
+          j,
+          id,
+          o,
+          q,
+          ...evaluate(o, history, now, date(target) || now, q, check === id),
+        };
       }),
     )
     .filter((v) => key(v.o.shop).includes(key(shop)))
     .sort((a, b) => b.priority - a.priority || a.o.end.localeCompare(b.o.end));
   function read(i: number) {
+    if (!source || !doc) return;
     page(i);
     run("端末でページを読み取り中", async () => {
-      const pic = await device.flyerPage(source!, doc!.pdf, i);
+      const pic = await device.flyerPage(source, doc.pdf, i);
       if (!alive.current) return;
-      if (!doc!.pages[i].listings)
+      if (!doc.pages[i].listings)
         await persist({
           type: "listings",
-          id: doc!.id,
+          id: doc.id,
           index: i,
           revision: 0,
           entries: hints(pic.raw, pic.positions),
@@ -467,6 +589,7 @@ export function Offers({
       {!!doc.pages.some((p) => p.listings?.length) && (
         <>
           {text("よく買う順 ・ 直近90日", true)}
+          {text("対象期間内の候補を優先。購入回数は同じ会計を1回と数えます。")}
           {field("店舗で絞り込む", shop, filter)}
           {field("買い物日時（空欄は今）", target, (s) => {
             plan(s);
@@ -519,6 +642,16 @@ export function Offers({
                   (o.terms || "条件不明"),
               )}
               {text([o.start, o.end].map((v) => v.replace("T", " ") || "日時不明").join(" 〜 "))}
+              {o.historyName && text("照合先 ・ " + o.historyName)}
+              {text(
+                [
+                  o.member && o.member !== "?" ? o.member : "会員条件未確認",
+                  o.maxCount ? o.maxCount + "点まで" : "",
+                  o.minSpend ? "他に" + o.minSpend + "円以上" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ・ "),
+              )}
               {text(reason, true)}
               {!!frequency &&
                 text(
@@ -569,6 +702,7 @@ export function Offers({
                       : -difference + "円高い",
                   true,
                 )}
+              {difference !== null && btn("購入条件の確認を解除", () => confirm(""))}
               {btn("編集する", () => {
                 page(i);
                 choose(j);

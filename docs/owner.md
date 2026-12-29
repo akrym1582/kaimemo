@@ -1,4 +1,6 @@
-# 承認済み家族の更新版 0.4.0
+# 承認済み家族の更新版 0.5.0
+
+0.4.0 からの更新は [特売比較](owner-offers.md) を参照。既存の DDL は再実行しない。
 
 公開コードでは起動許可も AI 許可も空。既存の家族試用を継続する所有者専用。参加者には継続、記録の保存・消去、AI の処理地域や保持条件、端末に画面ロックがない場合の紛失リスクを改めて説明し、同意を記録する。旧試験の終了処理と自動削除を先に停止できない場合は移行しない。
 
@@ -11,7 +13,7 @@
 
 ## APK
 
-Node 26、pnpm 11、JDK 17、Android SDK 36。非公開のクリーンなビルド環境で従来の PREVIEW_APPLICATION_ID、PREVIEW_ORIGIN、PREVIEW_ANDROID_CLIENT、PREVIEW_WEB_CLIENT、PREVIEW_CERT_SHA1、PREVIEW_CERT_SHA256 を照合して bash scripts/build.sh owner。API の秘密値や署名鍵はビルドに渡さない。出力は apps/mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk。jp.kaimemo.preview、code 4、ARM64、カメラと通信のみ、バックアップなし。evidence/owner の SHA-256 と manifest、接続先、同梱モデルを確認。CI の合成ビルドは破棄する。
+Node 26、pnpm 11、JDK 17、Android SDK 36。非公開のクリーンなビルド環境で従来の PREVIEW_APPLICATION_ID、PREVIEW_ORIGIN、PREVIEW_ANDROID_CLIENT、PREVIEW_WEB_CLIENT、PREVIEW_CERT_SHA1、PREVIEW_CERT_SHA256 を照合して bash scripts/build.sh owner。API の秘密値や署名鍵はビルドに渡さない。出力は apps/mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk。jp.kaimemo.preview、code 5、ARM64、カメラと通信のみ、バックアップなし。evidence/owner の SHA-256 と manifest、接続先、同梱モデルを確認。CI の合成ビルドは破棄する。
 
 所有者の隔離署名環境で同一証明書を確認し、APPROVED_UNSIGNED_SHA256 に照合した値を設定。既存の PREVIEW_KEYSTORE、PREVIEW_STORE_PASSWORD と証明書指紋で bash scripts/preview-sign.sh 入力.apk 新規出力.apk を使用。署名後の SHA-256 と証明書を再確認して非公開で配布。旧版を消さず上書きする。署名不一致なら中止。アンインストールやデータ消去で解決しない。
 

@@ -145,6 +145,10 @@ export const clipping = z.strictObject({
 export const flyerResult = z.strictObject({ products: z.array(clipping).max(10) });
 export type Clipping = z.infer<typeof clipping>;
 export const savedClipping = clipping.extend({
+  member: z.enum(["会員限定", "制限なし", "?"]).optional(),
+  maxCount: z.int().min(0).max(9999).optional(),
+  minSpend: z.int().min(0).max(9999999).optional(),
+  historyName: name.optional(),
   verified: z.boolean(),
   position: z.int().min(0).max(100).optional(),
 });

@@ -185,6 +185,13 @@ if [[ $mode == manual ]];then
  if [[ -n ${UPGRADE_APK:-} ]];then
    adb shell dumpsys package "$app" | grep 'versionCode=2 ' > update.txt
    before=$(adb shell "sha256sum /data/data/$app/files/SQLite/*.db")
+   if [[ -n ${PRIOR_APK:-} ]];then
+     adb install -r "$PRIOR_APK"
+     adb shell dumpsys package "$app" | grep 'versionCode=4 ' >> update.txt
+     test -n "$before" && test "$before" = "$(adb shell "sha256sum /data/data/$app/files/SQLite/*.db")" || exit 1
+     run_flow owner-prior
+     before=$(adb shell "sha256sum /data/data/$app/files/SQLite/*.db")
+   fi
    adb install -r "$UPGRADE_APK"
    adb shell dumpsys package "$app" | grep 'versionCode=5 ' >> update.txt
    test -n "$before" && test "$before" = "$(adb shell "sha256sum /data/data/$app/files/SQLite/*.db")" || exit 1
@@ -193,7 +200,11 @@ if [[ $mode == manual ]];then
    adb push "$project/fixtures/Flyer.pdf" /sdcard/Download/Flyer.pdf
    adb shell touch /sdcard/Download/Flyer.pdf
    adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/Flyer.pdf
+   adb shell pkill -INT screenrecord || true
+   sleep 2
+   adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
    run_flow owner-deals
+   for shot in deals-home deals-original deals-review deals-added deals-restored;do test -s "$shot.png";done
    node "$project/scripts/ledger-peer.mjs" deals >> ledger.txt
    test -s upgraded.png && test -s intake.png || exit 1
  fi
@@ -346,6 +357,7 @@ if [[ $mode == e2e ]]; then
  grep -Eo 'POST /v1/families/[0-9a-f-]+/luna [0-9]{3} [^)]*\)' "$state/worker.log" | sed -E 's@families/[^/]+/@families/:id/@' > luna-status.txt
  test "$(grep -c '/luna 200 ' luna-status.txt)" = 6
  run_flow deals
+ test -s deal-consent.png && test -s deal-history.png || exit 1
  test "$(grep -cE "POST /v1/families/[0-9a-f-]+/luna 200 " "$state/worker.log")" = 7
  # The emulator was booted with adb root. Inspect only the synthetic DB header.
  adb exec-out "head -c 16 /data/data/$app/files/SQLite/*.db" | node -e '

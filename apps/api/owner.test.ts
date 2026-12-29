@@ -371,7 +371,7 @@ test("owner entry: pre-upgrade pilot token, signed DPoP, D1 grant, text/image, b
     assert.equal((await signed(path, enabled, poster)).status, 409);
     assert.equal(tries, 2);
     assert.equal((await call("image", undefined, paid)).status, 200);
-    await DB.exec("DELETE FROM luna_usage WHERE job='" + poster.job + "';");
+    await DB.prepare("DELETE FROM luna_usage WHERE job=?").bind(poster.job).run();
     assert.equal(trial.margin, 5000000);
     await DB.exec("UPDATE luna_usage SET charged=22499999;");
     assert.equal(await canSend(), true);

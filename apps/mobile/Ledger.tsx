@@ -861,8 +861,7 @@ export function Ledger({ family, name, start, close, flyerUntil, analysisUntil }
       {!draft && !existing && !blocked && (
         <View style={{ flexDirection: "row", backgroundColor: card.backgroundColor }}>
           {tabs.map((label, index) => {
-            if (manualOnly && !owner && (label === "特売" || (!owner && label === "取込")))
-              return null;
+            if (manualOnly && !owner && (label === "特売" || label === "取込")) return null;
             const Icon = icons[index];
             const active = label === tab || (tab === "履歴" && label === "家計簿");
             return (

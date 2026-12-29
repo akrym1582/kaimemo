@@ -12,11 +12,27 @@ appId: jp.kaimemo.manual
     visible: ".*Flyer.*"
     timeout: 15000
 - takeScreenshot: deals-picker
-- tapOn:
-    point: "15%,33%"
+# DocumentsUI uses list view for mixed MIME on some API 35 builds.
+- runFlow:
+    when:
+      visible:
+        id: ".*:id/title"
+        text: "Flyer.pdf"
+    commands:
+      - tapOn:
+          id: ".*:id/title"
+          text: "Flyer.pdf"
+- runFlow:
+    when:
+      visible: ".*Flyer.*"
+    commands:
+      - tapOn:
+          point: "15%,33%"
 - extendedWaitUntil:
     visible: "チラシ ・ 3ページ"
     timeout: 30000
+- scrollUntilVisible:
+    element: 1ページを端末で読む
 - tapOn: 1ページを端末で読む
 - extendedWaitUntil:
     visible: 一覧に戻る
@@ -37,6 +53,9 @@ appId: jp.kaimemo.manual
 - scrollUntilVisible:
     element: 要確認で保存
 - tapOn: 要確認で保存
+- extendedWaitUntil:
+    visible: "チラシ ・ 3ページ"
+    timeout: 15000
 - scrollUntilVisible:
     element: "Milk.*円.*"
 - takeScreenshot: deals-review
@@ -46,4 +65,14 @@ appId: jp.kaimemo.manual
 - scrollUntilVisible:
     element: 買い物リストに追加済み
 - takeScreenshot: deals-added
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 30000
+- tapOn: 特売
+- assertVisible: "チラシ ・ 3ページ"
+- scrollUntilVisible:
+    element: 買い物リストに追加済み
+- takeScreenshot: deals-restored
 - stopApp

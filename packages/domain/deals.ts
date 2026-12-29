@@ -22,7 +22,10 @@ export function valid(o: Listing) {
     o.tax === "税込" &&
     o.weekday !== "?" &&
     o.terms.trim() &&
-    o.terms !== "要確認" &&
+    !/不明|要確認|[?？]/.test(o.terms) &&
+    o.member &&
+    o.member !== "?" &&
+    (!o.maxCount || o.maxCount >= o.count) &&
     stamp(o.start) &&
     stamp(o.end) &&
     o.start <= o.end
@@ -39,6 +42,7 @@ export const blank: Listing = {
   start: "",
   end: "",
   weekday: "?",
+  member: "?",
   terms: "",
   tax: "?",
   verified: false,
@@ -89,20 +93,31 @@ export function hints(raw: string, ys: string) {
   }
   return list;
 }
+// Index confirmed purchases once per screen, never per clipping.
+export function recent(rows: Row[], now: string) {
+  const first = new Date(Date.parse(now.slice(0, 10) + "T00:00Z") - 89 * 86400000)
+    .toISOString()
+    .slice(0, 10);
+  const result = new Map<string, ReturnType<typeof prices>>();
+  for (const p of prices(rows)) {
+    if (p.date < first || p.date > now.slice(0, 10)) continue;
+    const id = key(p.name);
+    const list = result.get(id) ?? [];
+    list.push(p);
+    result.set(id, list);
+  }
+  return result;
+}
 export function evaluate(
   o: Listing,
-  rows: Row[],
+  rows: Row[] | ReturnType<typeof recent>,
   now: string,
   target = now,
   quantity = o.count,
   confirmed = false,
 ) {
-  const first = new Date(Date.parse(now.slice(0, 10) + "T00:00Z") - 89 * 86400000)
-    .toISOString()
-    .slice(0, 10);
-  const matches = prices(rows).filter(
-    (p) => key(o.name) === key(p.name) && p.date >= first && p.date <= now.slice(0, 10),
-  );
+  const matches =
+    (Array.isArray(rows) ? recent(rows, now) : rows).get(key(o.historyName || o.name)) ?? [];
   const compatible = matches.filter((p) => p.unit === o.unit && p.size > 0);
   const sorted = compatible.map((p) => p.price).sort((a, b) => a - b);
   const n = sorted.length,
@@ -152,6 +167,7 @@ export function evaluate(
     compatible,
     priority:
       (["比較可能", "同一商品・条件の確認待ち", "参考"].includes(reason) ? 1000 : 0) +
-      Math.min(frequency, 99),
+      Math.min(frequency, 99) +
+      (difference !== null && price !== null ? Math.max(0, 1 - price / median) : 0),
   };
 }

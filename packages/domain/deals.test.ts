@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { blank, evaluate, hints, valid } from "./deals.ts";
-import { type Row, type Listing } from "../contracts/index.ts";
+import type { Row, Listing } from "../contracts/index.ts";
 const now = "2026-12-29T12:00";
 const item: Listing = {
   ...blank,
@@ -15,6 +15,7 @@ const item: Listing = {
   start: "2026-12-29T09:00",
   end: "2026-12-29T20:00",
   tax: "税込",
+  member: "会員限定",
   terms: "会員限定",
 };
 const rows: Row[] = [200, 158, 120].map((yen, i) => ({
@@ -66,4 +67,18 @@ test("several printed prices, size and tax stay unverified", () => {
       ["豆腐", 300, "g", 128, "税別", false, 45],
     ],
   );
+});
+test("name aliases must be chosen, membership and maximum quantities constrain eligibility", () => {
+  const o = { ...item, name: "果実ヨーグルト" };
+  assert.equal(evaluate(o, rows, now).frequency, 0);
+  assert.equal(
+    evaluate({ ...o, historyName: "ヨーグルト" }, rows, now, now, 1, true).difference,
+    18,
+  );
+  assert.equal(
+    evaluate({ ...o, historyName: "ヨーグルト", member: "?" }, rows, now, now, 1, true).difference,
+    null,
+  );
+  assert.equal(valid({ ...item, maxCount: 1, count: 2 }), false);
+  assert.equal(valid({ ...item, terms: "条件不明" }), false);
 });
