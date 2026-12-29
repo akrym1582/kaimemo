@@ -1,9 +1,12 @@
 // Nano USD. Shared across all families/users/devices and all ledger history.
 // A shared ceiling is also a hard upper bound on any subset (no refunds).
 export const trialHold = 922000 * 300 + 4096 * 900;
-export const remaining = 5_000_000_000 - 1_942_651_200;
-const dayCap = 350_000_000;
-const stopAt = 50_000_000;
+export const remaining = 5_000_000_000 - 1_942_651_200 - trialHold;
+// Reserve a margin in BOTH clocks every day, including the first partial
+// day. Prior compatibility calls remain fully reserved in the lifetime cap.
+export const margin = 5_000_000;
+const dayCap = 350_000_000 - margin;
+const stopAt = 50_000_000 - margin;
 const daily = (zone: "+0 hours" | "+9 hours", reverse: "-0 hours" | "-9 hours") => {
   const start = `unixepoch('now','${zone}','start of day','${reverse}')`;
   return `(SELECT coalesce(sum(charged),0)<${stopAt} AND coalesce(sum(charged),0)+${trialHold}<=${dayCap}

@@ -69,7 +69,7 @@ function trialRecord() {
   return {
     ...azureRecord(),
     purpose: "owner-trial-v1",
-    sku: "data-zone-standard",
+    sku: "global-standard",
     ratesVerified: true,
     gatewayDayNanoUsd: 50000000,
     text: 922000,
@@ -79,10 +79,11 @@ function trialRecord() {
 test("trial needs separate consent, a known price ceiling and at most seven days", () => {
   const r = trialRecord();
   assert.equal(trial.trialHold, 280286400);
-  assert.equal(trial.remaining, 3057348800);
+  assert.equal(trial.remaining, 2777062400);
   for (const patch of [
     { purpose: "owner-v1" },
     { sku: "regional" },
+    { sku: "data-zone-standard" },
     { ratesVerified: false },
     { image: 64000 },
     { gatewayDayNanoUsd: 350000000 },
@@ -351,12 +352,18 @@ test("owner entry: pre-upgrade pilot token, signed DPoP, D1 grant, text/image, b
     assert.equal((await call("text", first, paid)).status, 409);
     assert.equal((await call("image", undefined, paid)).status, 200);
     assert.equal(tries, 2);
-    await DB.exec("UPDATE luna_usage SET charged=25000000;");
+    assert.equal(trial.margin, 5000000);
+    await DB.exec("UPDATE luna_usage SET charged=22499999;");
+    assert.equal(await canSend(), true);
+    await DB.exec("UPDATE luna_usage SET charged=22500000;");
+    assert.equal(await canSend(), false);
     assert.equal((await call("text", undefined, paid)).status, 409);
     await DB.exec(
-      "UPDATE luna_usage SET created=unixepoch()-86401,charged=1500000000,held=1500000000;",
+      "UPDATE luna_usage SET created=unixepoch()-86401,charged=1248388001,held=1500000000;",
     );
     assert.equal((await call("text", undefined, paid)).status, 409);
+    await DB.exec("UPDATE luna_usage SET charged=1248388000;");
+    assert.equal(await canSend(), true);
     await DB.exec("UPDATE luna_usage SET charged=1000;");
     const last = crypto.randomUUID();
     assert.equal((await call("image", last, paid)).status, 503);

@@ -51,18 +51,18 @@ Node 26、pnpm 11、JDK 17、Android SDK 36。非公開のクリーンなビル�
 
 通常の owner-v1、2件限定の合成プローブと混ぜない。公開承認は引き続き空。通常の家族データとログインは AI 設定に依存しない。旧アプリから更新する場合も、まず AI 無効のまま動作を確認する。
 
-1. 管理者は [Azure の料金表](https://azure.microsoft.com/en-us/pricing/details/cognitive-services/openai-service/) と [提供地域](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability) を実際の契約と照合。対象は Standard 従量の Global または Data Zone のみ。Luna の長文入力・読取・30分書込・出力の確認基準はそれぞれ 200/20/250/750 と 240/24/300/900 nano USD/token。全入力を最大300、推論を含む全出力を900で予約・精算する。[分類資料](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/provisioned-throughput-sizing) は分類の参照に限る。通常入力と読取・書込が重複課金されないことも確認。12時間キャッシュ、別 SKU、単価超過、追加の従量料金、分類や処理地域の不明点があれば開始しない。税・為替・個別契約を含む実請求の保証はできない。
-2. [Azure のキャッシュ仕様](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching) では暗黙キャッシュは Gateway の skip-cache、store=false と別。試験の Chat には prompt_cache_options.mode=explicit のみを指定し、breakpoint と TTL 指定なし。12時間指定を禁止。既存の API 日付・BYOK 経由での対応は未確認。初回は別途承認した合成データだけで受理・利用量・課金分類・Worker CPU を確認し、確認前に実レシートを扱わない。拒否時にオプションを外して再送しない。キャッシュ割引・無保持を前提にしない。
-3. Worker Secret の OWNER_LUNA_CONFIG は上の JSON から次の値を置換・追加する。sku は照合した global-standard または data-zone-standard。verifiedAt と expires は固定した開始・終了の Unix 秒で差は最大604800秒。boundsVerified は 922,000 の公式最大値に対する確認。ratesVerified は手順1の再確認が条件。Gateway の日額 $0.05 とログ・キャッシュ無効設定を維持。AIG_RUN_TOKEN 以外の認証情報は追加しない。
+1. 管理者は [Azure の料金表](https://azure.microsoft.com/en-us/pricing/details/cognitive-services/openai-service/) と [提供地域](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability) を実際の契約と照合。今回の対象は従量の Global Standard のみ。比較対象の Data Zone も含む高い方の単価を使う。Luna の長文入力・読取・30分書込・出力の確認基準はそれぞれ 200/20/250/750 と 240/24/300/900 nano USD/token。全入力を最大300、推論を含む全出力を900で予約・精算する。[分類資料](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/provisioned-throughput-sizing) は分類の参照に限る。通常入力と読取・書込が重複課金されないことも確認。12時間キャッシュ、別 SKU、単価超過、追加の従量料金、分類や処理地域の不明点があれば開始しない。税・為替・個別契約を含む実請求の保証はできない。
+2. [Azure のキャッシュ仕様](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching) では暗黙キャッシュは Gateway の skip-cache、store=false と別。試験の Chat には prompt_cache_options.mode=explicit のみを指定し、breakpoint と TTL 指定なし。12時間指定を禁止。別担当の Gateway 直通の合成 PNG 試験では固定日付 API と BYOK で HTTP 200、厳密な構造化結果、cache read/write 0 を確認。入力854トークンは通常の閾値1,024未満なので、長文での抑止は未実証。実 Worker 経由の動作、保持、実請求は未確認。初回は別途承認した合成データだけで受理・利用量・課金分類・Worker CPU を確認し、確認前に実レシートを扱わない。拒否時にオプションを外して再送しない。キャッシュ割引・無保持を前提にしない。
+3. Worker Secret の OWNER_LUNA_CONFIG は上の JSON から次の値を置換・追加する。sku は照合した global-standard に固定。verifiedAt と expires は固定した開始・終了の Unix 秒で差は最大604800秒。boundsVerified は 922,000 の公式最大値に対する確認。ratesVerified は手順1の再確認が条件。Gateway の日額 $0.05 とログ・キャッシュ無効設定を維持。AIG_RUN_TOKEN 以外の認証情報は追加しない。
 
 ```json
 {
-  "purpose":"owner-trial-v1","sku":"data-zone-standard","ratesVerified":true,
+  "purpose":"owner-trial-v1","sku":"global-standard","ratesVerified":true,
   "gatewayDayNanoUsd":50000000,"text":922000,"image":922000,
   "inputNanoUsd":300,"outputNanoUsd":900
 }
 ```
 
 4. D1 に luna.sql と owner.sql の追加定義を照合し、owner_luna には承認済み本人と家族だけを期限付き登録。通常用の luna_policy と owner_limits は空のまま。最後に owner_trial の単一行へ id=1、starts=verifiedAt、expires=同じ終了秒、stopped=0 を設定する。自動延長・再作成・台帳リセットを行わない。停止は stopped=1。アプリは再接続時にサーバーで許可された家族にのみ試験の期限を表示。処理中・停止時には端末 OCR と手入力で継続できる。
-5. 1回の保留額は 922000 × 300 + 4096 × 900 = 280286400 nano USD（$0.2802864）。JST と UTC それぞれの当日累計が $0.05 未満のときだけ次の1件を予約するため、最大でも $0.3302864 未満。各日 $0.35 を別途検査し、各日境界の前後120秒は停止。Gateway の集計が遅れても D1 で先に判定する。上限は全参加者が共有し、どの個人・家族・端末にもこれを超える別枠はない。過去の保守見積 $1.9426512 を控除した $3.0573488 を全期間・全月合算の限度とする。7日間が8暦日にかかってもこの上限を維持する。別経路での追加利用を禁止し、既利用見積に不足があれば開始しない。
+5. 1回の保留額は 922000 × 300 + 4096 × 900 = 280286400 nano USD（$0.2802864）。JST と UTC の両方で、全日 $0.005 を直接試験分の余白として先に確保。D1 台帳上の当日累計が $0.045 未満（余白込み $0.05 未満）のときだけ次の1件を予約するため、最大でも $0.3302864 未満。余白込みで各日 $0.35（台帳では $0.345）を別途検査し、各日境界の前後120秒は停止。Gateway の集計が遅れても D1 で先に判定する。上限は全参加者が共有し、どの個人・家族・端末にもこれを超える別枠はない。過去分に合成互換試験1回の最大保留額を加えた $2.2229376 を控除した $2.7770624 を全期間・全月合算の限度とする。7日間が8暦日にかかってもこの上限を維持する。別経路での追加利用を禁止し、既利用見積に不足があれば開始しない。
 6. 全体で同時1件、60秒12件以内、両暦日とも50画像・20 MB 以内。予約中は次の1枚を受け付けない。失敗・使用量不整合・処理中失効・タイムアウト・中断時は全額を維持し、日付をまたいでも held または uncertain がある限り全試験を停止する。確認担当者がプロバイダーの使用量を照合するまで再送しない。期限切れや予約停止でも、確定済みのデータを削除しない。

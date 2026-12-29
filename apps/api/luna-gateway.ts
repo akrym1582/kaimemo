@@ -117,7 +117,7 @@ const ownerRecord = azure.omit({ textHash: true, imageHash: true }).extend({
 });
 const trialRecord = ownerRecord.extend({
   purpose: z.literal("owner-trial-v1"),
-  sku: z.enum(["global-standard", "data-zone-standard"]),
+  sku: z.literal("global-standard"),
   ratesVerified: z.literal(true),
   gatewayDayNanoUsd: z.literal(50000000),
   text: z.literal(922000),
