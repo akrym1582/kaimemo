@@ -146,6 +146,7 @@ test("qualifying spend must already be planned; no upsell counted as savings", (
     for (const planned of [false, undefined]) {
       const r = evaluate(o, rows, now, now, o.count, true, planned);
       assert.equal(r.difference, null);
+      assert.equal(r.tier, evaluate(o, rows, now, now, o.count, false).tier);
       assert.notEqual(r.tier, 0);
     }
     assert.equal(evaluate(o, rows, now, now, o.count, true, true).tier, 0);

@@ -135,7 +135,7 @@ export function Ledger({ family, name, start, close, flyerUntil, analysisUntil }
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (!lock.current) {
         // A late Android back event during IME teardown must not discard a draft.
-        if ((existing || draft) && TextInput.State.currentlyFocusedInput()) {
+        if ((existing || draft || tab === "特売") && TextInput.State.currentlyFocusedInput()) {
           Keyboard.dismiss();
           return true;
         }
@@ -224,6 +224,8 @@ export function Ledger({ family, name, start, close, flyerUntil, analysisUntil }
       </View>
     );
   }
+  const syncError =
+    error && family && note("更新できません。接続と端末の空き容量を確認してください。");
   function note(s: string) {
     return <Text style={{ color: ink, fontSize: 16 }}>{s}</Text>;
   }
@@ -464,7 +466,8 @@ export function Ledger({ family, name, start, close, flyerUntil, analysisUntil }
                 {action(error ? "再試行" : "同期する", () => mutate())}
               </View>
             )}
-            {error && family && note("更新できません。接続と端末の空き容量を確認してください。")}
+            {/* Keep the sync status and retry at the top, without moving offer buttons under a finger. */}
+            {tab !== "特売" && syncError}
             {!!incoming.version && tab !== "特売" && (
               <View style={card}>
                 {note(
@@ -857,6 +860,7 @@ export function Ledger({ family, name, start, close, flyerUntil, analysisUntil }
             )}
           </>
         )}
+        {!blocked && tab === "特売" && syncError}
       </ScrollView>
       {!draft && !existing && !blocked && (
         <View style={{ flexDirection: "row", backgroundColor: card.backgroundColor }}>

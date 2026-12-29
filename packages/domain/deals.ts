@@ -211,7 +211,9 @@ export function evaluate(
         ? difference > 0
           ? 0
           : 3
-        : reason === "同一商品・条件の確認待ち"
+        : ["同一商品・条件の確認待ち", "購入予定の確認待ち", "追加支出あり ・ 比較対象外"].includes(
+              reason,
+            )
           ? 1
           : ["対象時間外", "期限切れ", "対象曜日外"].includes(reason)
             ? 4

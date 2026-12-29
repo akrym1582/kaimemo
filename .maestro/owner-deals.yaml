@@ -48,31 +48,46 @@ appId: jp.kaimemo.manual
     element: "訂正 1 .*"
 - tapOn: "訂正 1 .*"
 - scrollUntilVisible:
+    centerElement: true
     element:
       id: 商品名
 - tapOn:
+    retryTapIfNoChange: true
     id: 商品名
 - eraseText: 50
 - inputText: FreshMilk
+- assertVisible:
+    id: 商品名
+    text: "^FreshMilk$"
 - hideKeyboard
 - scrollUntilVisible:
+    centerElement: true
     element:
       id: 1点の容量・個数
 - tapOn:
+    retryTapIfNoChange: true
     id: 1点の容量・個数
 - eraseText: 10
 - inputText: "1000"
+- assertVisible:
+    id: 1点の容量・個数
+    text: "^1000$"
 - hideKeyboard
 - scrollUntilVisible:
     element: "^(✓ )?ml$"
 - tapOn: "^(✓ )?ml$"
 - scrollUntilVisible:
+    centerElement: true
     element:
       id: セット全体の価格（円）
 - tapOn:
+    retryTapIfNoChange: true
     id: セット全体の価格（円）
 - eraseText: 10
 - inputText: "198"
+- assertVisible:
+    id: セット全体の価格（円）
+    text: "^198$"
 - hideKeyboard
 - scrollUntilVisible:
     element: "^(✓ )?税込$"
@@ -84,11 +99,16 @@ appId: jp.kaimemo.manual
     element: 制限なし
 - tapOn: 制限なし
 - scrollUntilVisible:
+    centerElement: true
     element:
       id: ほかに必要な購入額（円）
 - tapOn:
+    retryTapIfNoChange: true
     id: ほかに必要な購入額（円）
 - inputText: "1000"
+- assertVisible:
+    id: ほかに必要な購入額（円）
+    text: "^1000$"
 - hideKeyboard
 - scrollUntilVisible:
     element: ほかの条件なし

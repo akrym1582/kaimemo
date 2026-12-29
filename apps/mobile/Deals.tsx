@@ -154,10 +154,7 @@ export function Offers({
   }
   function text(s: string, bold = false) {
     return (
-      <Text
-        selectable
-        style={{ color, fontSize: bold ? 19 : 16, fontWeight: bold ? "bold" : "normal" }}
-      >
+      <Text style={{ color, fontSize: bold ? 19 : 16, fontWeight: bold ? "bold" : "normal" }}>
         {s}
       </Text>
     );
@@ -198,6 +195,8 @@ export function Offers({
         <TextInput
           accessibilityLabel={label}
           testID={label}
+          autoCorrect={false}
+          autoCapitalize="none"
           keyboardType={numeric ? "numeric" : "default"}
           style={{
             color,
