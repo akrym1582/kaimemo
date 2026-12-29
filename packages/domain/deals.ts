@@ -20,6 +20,7 @@ export function valid(o: Listing) {
     o.yen &&
     o.unit !== "?" &&
     o.tax === "税込" &&
+    !o.coupon &&
     o.weekday !== "?" &&
     o.terms.trim() &&
     !/不明|要確認|クーポン|割引券|[?？]/.test(o.terms) &&
@@ -64,12 +65,13 @@ export function hints(raw: string, ys: string, columns?: string) {
   const shop = shops.length === 1 ? shops[0] : "";
   const heights = ys.split(",").map(Number);
   const boxes = columns?.split(",").map((v) => v.split(":").map(Number));
-  const near = (i: number, j: number) => {
+  const near = (i: number, j: number, anchor = i) => {
     if (!boxes) return true;
     const [l, r] = boxes[i] ?? [],
       [a, b] = boxes[j] ?? [];
     return (
-      Math.abs(heights[i] - heights[j]) <= 14 &&
+      Math.abs(heights[anchor] - heights[j]) <= 14 &&
+      Math.abs(heights[i] - heights[j]) <= 32 &&
       Math.min(r, b) - Math.max(l, a) >= 0.5 * Math.min(r - l, b - a) &&
       r > l &&
       b > a
@@ -89,7 +91,9 @@ export function hints(raw: string, ys: string, columns?: string) {
     const tax = match[2]?.startsWith("税込") ? "税込" : match[2] ? "税別" : "?";
     const previous: number[] = [];
     for (let j = i - 1; j >= 0 && i - j <= 10 && previous.length < 4; j--) {
-      if (!near(i, j)) continue;
+      // A name may sit two rows above its price. Chain only short gaps,
+      // retaining horizontal overlap with the price itself across all rows.
+      if (!near(i, j, previous.at(-1) ?? i)) continue;
       if (/[円]|以上|クーポン/.test(lines[j])) break;
       previous.push(j);
     }
@@ -125,6 +129,9 @@ export function hints(raw: string, ys: string, columns?: string) {
       continue;
     const printedGross = gross ?? (tax === "税込" && money.includes(".") ? money : undefined);
     const amount = gross ?? money;
+    const coupon = lines
+      .slice(Math.max(i - 4, 0), i + 5)
+      .some((s, k) => /クーポン|割引券/.test(s) && near(i, Math.max(i - 4, 0) + k));
     list.push({
       ...blank,
       shop,
@@ -148,6 +155,7 @@ export function hints(raw: string, ys: string, columns?: string) {
       count: multi ? Number(multi[1]) : 1,
       terms: multi || bulk || pack ? "要確認 ・ " + prefix.slice(-45) : "",
       dateLabel,
+      coupon: coupon || undefined,
       printedGross,
       printedNet: tax === "税別" ? money : undefined,
       yen: amount.includes(".") ? 0 : Number(amount),

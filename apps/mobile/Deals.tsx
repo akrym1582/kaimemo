@@ -65,6 +65,7 @@ const same = (a: Listing, b: Listing) =>
   a.printedGross === b.printedGross &&
   a.printedNet === b.printedNet &&
   a.dateLabel === b.dateLabel &&
+  a.coupon === b.coupon &&
   a.start === b.start &&
   a.end === b.end &&
   a.member === b.member &&
@@ -439,7 +440,9 @@ export function Offers({
         {editField("ほかに必要な購入額（円）", "minSpend", true)}
         {editField("併買などの条件", "terms")}
         {btn("ほかの条件なし", () => edit({ ...draft, terms: "条件なし" }))}
-        {btn("原稿と照合して保存", () => save(true), true)}
+        {draft.coupon
+          ? text("クーポンの可能性があります。要確認で保存し、節約額の計算から外します。")
+          : btn("原稿と照合して保存", () => save(true), true)}
         {btn("要確認で保存", () => save(false))}
         {entry >= 0 &&
           btn("この商品を外す", () =>
@@ -677,6 +680,7 @@ export function Offers({
                   (o.yen ? o.yen + "円 ・ " + o.tax : "支払額未確認"),
                 true,
               )}
+              {o.coupon && text("クーポンの可能性 ・ 比較対象外")}
               {o.printedNet && text("掲載税抜 " + o.printedNet + "円")}
               {o.printedGross &&
                 text("掲載税込 " + o.printedGross + "円" + (!o.yen ? " ・ 参考" : ""))}

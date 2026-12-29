@@ -222,3 +222,21 @@ test("packs, bulk rates and discounts cannot be counted as verified single units
     null,
   );
 });
+test("recover adjacent heading and product across short gaps but never certify a coupon", () => {
+  const [o] = hints(
+    "水曜限定\n白桃ゼリー\n300g\n税抜178円\n税込192.24円",
+    "4,13,22,31,40",
+    "70:440,70:490,70:250,70:450,70:510",
+  );
+  assert.deepEqual(
+    [o.name, o.dateLabel, o.size, o.printedGross],
+    ["白桃ゼリー", "水曜限定", 300, "192.24"],
+  );
+  const [c] = hints(
+    "パン\n2点で350円\nクーポン\n1500円以上",
+    "50,60,68,75",
+    "450:800,450:800,450:700,450:850",
+  );
+  assert.equal(c.coupon, true);
+  assert.equal(valid({ ...item, coupon: c.coupon, terms: "条件なし" }), false);
+});

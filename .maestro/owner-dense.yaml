@@ -13,7 +13,7 @@ appId: jp.kaimemo.manual
     timeout: 45000
 - takeScreenshot: dense-original
 - scrollUntilVisible:
-    element: "訂正 1 .*"
+    element: "訂正 1 白桃ゼリー"
 - takeScreenshot: dense-ocr
 - scrollUntilVisible:
     direction: UP
@@ -24,4 +24,3 @@ appId: jp.kaimemo.manual
     timeout: 50000
 - assertNotVisible: 予想節約額 24円
 - takeScreenshot: dense-reference
-- stopApp

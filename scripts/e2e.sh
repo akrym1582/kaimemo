@@ -214,7 +214,11 @@ if [[ $mode == manual ]];then
    sleep 2
    adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
    run_flow owner-dense
-   adb shell dumpsys meminfo "$app" | grep -E 'TOTAL PSS|TOTAL RSS|Java Heap:|Native Heap:' > flyer-memory.txt
+   # Keep the foreground app alive until after collecting its memory snapshot.
+   adb shell pidof -s "$app" > flyer-pid.txt
+   adb shell dumpsys meminfo "$(tr -d '[:space:]' < flyer-pid.txt)" | grep -E 'TOTAL PSS|TOTAL RSS|Java Heap:|Native Heap:' > flyer-memory.txt
+   grep -q "TOTAL PSS" flyer-memory.txt
+   adb shell am force-stop "$app"
    for shot in dense-original dense-ocr dense-reference deals-home deals-original deals-review deals-basket deals-savings deals-verified deals-added deals-restored;do test -s "$shot.png";done
    node "$project/scripts/ledger-peer.mjs" deals >> ledger.txt
    test -s upgraded.png && test -s intake.png || exit 1

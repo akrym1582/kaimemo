@@ -149,6 +149,7 @@ export const savedClipping = clipping.extend({
   printedGross: printedAmount.optional(),
   printedNet: printedAmount.optional(),
   dateLabel: z.string().max(20).optional(),
+  coupon: z.boolean().optional(),
   member: z.enum(["会員限定", "制限なし", "?"]).optional(),
   maxCount: z.int().min(0).max(9999).optional(),
   minSpend: z.int().min(0).max(9999999).optional(),
