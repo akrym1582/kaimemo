@@ -199,7 +199,10 @@ if [[ $mode == manual ]];then
    run_flow owner-update
    adb shell am instrument -w jp.kaimemo.manual/jp.kaimemo.device.PdfChecks | tee pdf-checks.txt
    grep -q "isolated-no-internet invalid oversized six-pages deadline recovered-page-3" pdf-checks.txt
-   adb push "$project/fixtures/Weekly.pdf" /sdcard/Download/Flyer.pdf
+   gzip -dc "$project/fixtures/Dense.pdf.gz" > "$state/Flyer.pdf"
+   stat -c %s "$state/Flyer.pdf" | tee flyer-bytes.txt
+   (( $(cat flyer-bytes.txt) > 7200000 && $(cat flyer-bytes.txt) <= 8388608 ))
+   adb push "$state/Flyer.pdf" /sdcard/Download/Flyer.pdf
    adb shell touch /sdcard/Download/Flyer.pdf
    adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/Flyer.pdf
    adb shell pkill -INT screenrecord || true
@@ -207,7 +210,12 @@ if [[ $mode == manual ]];then
    adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
    node "$project/scripts/ledger-peer.mjs" deals-history >> ledger.txt
    run_flow owner-deals
-   for shot in deals-home deals-original deals-review deals-basket deals-savings deals-verified deals-added deals-restored;do test -s "$shot.png";done
+   adb shell pkill -INT screenrecord || true
+   sleep 2
+   adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
+   run_flow owner-dense
+   adb shell dumpsys meminfo "$app" | grep -E 'TOTAL PSS|TOTAL RSS|Java Heap:|Native Heap:' > flyer-memory.txt
+   for shot in dense-original dense-ocr dense-reference deals-home deals-original deals-review deals-basket deals-savings deals-verified deals-added deals-restored;do test -s "$shot.png";done
    node "$project/scripts/ledger-peer.mjs" deals >> ledger.txt
    test -s upgraded.png && test -s intake.png || exit 1
  fi

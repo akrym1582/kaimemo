@@ -152,3 +152,73 @@ test("qualifying spend must already be planned; no upsell counted as savings", (
     assert.equal(evaluate(o, rows, now, now, o.count, true, true).tier, 0);
   }
 });
+
+import { savedClipping } from "../contracts/index.ts";
+import { printedMoney } from "./deals.ts";
+test("keep the exact gross decimal and net separately; never extract the fractional tail", () => {
+  for (const price of [
+    "税抜178円\n（税込192.24円）",
+    "税別１７８円（税込１９２．２４円）",
+    "本体178円\n税込み192.24円",
+  ]) {
+    const entries = hints("架空店\n白桃ゼリー\n300g\n" + price, "");
+    assert.equal(entries.length, 1);
+    const offer = savedClipping.parse(JSON.parse(JSON.stringify(entries[0])));
+    assert.deepEqual(
+      [offer.name, offer.size, offer.printedNet, offer.printedGross, offer.tax, offer.yen],
+      ["白桃ゼリー", 300, "178", "192.24", "税込", 0],
+    );
+    assert.equal(valid({ ...item, ...offer, verified: true }), false);
+    assert.equal(
+      evaluate(
+        { ...item, printedGross: offer.printedGross, yen: offer.yen },
+        rows,
+        now,
+        now,
+        1,
+        true,
+      ).difference,
+      null,
+    );
+  }
+  assert.equal(hints("税込1,200.40円", "")[0].printedGross, "1200.40");
+  for (const value of [
+    "税込1,23円",
+    "税込190.123円",
+    "税込1,200.40円より",
+    "1000円以上",
+    "1000円以上で税込80円",
+  ])
+    assert.deepEqual(hints(value, ""), []);
+  assert.equal(printedMoney("１，２３４．５０"), "1234.50");
+  assert.equal(hints("豆乳\n1L\n税抜168円", "")[0].tax, "税別");
+});
+test("column and distance bound nearby labels; day hints are never confirmed periods", () => {
+  const a = hints(
+    "火曜限定\n金曜限定\n桃\n梨\n200g\n300g\n税込205円\n税込310円",
+    "1,1,4,4,8,8,12,12",
+    Array(4).fill("50:400,520:960").join(","),
+  );
+  assert.deepEqual(
+    a.map((o) => [o.name, o.dateLabel, o.size, o.start, o.verified]),
+    [
+      ["桃", "火曜限定", 200, "", false],
+      ["梨", "金曜限定", 300, "", false],
+    ],
+  );
+  assert.equal(hints("遠い品\n税込250円", "2,90", "50:500,50:500")[0].name, "");
+});
+test("packs, bulk rates and discounts cannot be counted as verified single units", () => {
+  for (const line of ["100gあたり税抜185円", "2点で350円", "5個入り\n税込360円"]) {
+    const [o] = hints("試験品\n" + line, "");
+    assert.ok(o.terms.startsWith("要確認"));
+    assert.equal(valid({ ...item, terms: o.terms }), false);
+    if (line.startsWith("2点")) assert.equal(o.count, 2);
+    if (line.startsWith("100g")) assert.equal(o.size, 100);
+  }
+  assert.equal(
+    evaluate({ ...item, minSpend: 1000, terms: "クーポン提示" }, rows, now, now, 1, true, true)
+      .difference,
+    null,
+  );
+});
