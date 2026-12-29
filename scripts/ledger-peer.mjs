@@ -30,6 +30,34 @@ if (process.argv[2] === "seed") {
   };
   for (let i = 0; i < 2; i++) await member.call(`${root}/operations`, "POST", change);
 }
+if (process.argv[2] === "deals-history") {
+  // All prior receipts fall in the 90-day window, outside this month's spend.
+  for (let i = 0; i < 5; i++) {
+    const line = {
+      name: "FreshMilk",
+      unit: "ml",
+      size: 1000,
+      quantity: 1,
+      yen: i === 0 ? 150 : 220,
+    };
+    const lines = [
+      { ...line, name: "北の紅茶", yen: 220 },
+      ...Array(i === 0 ? 3 : i < 3 ? 1 : 0).fill(line),
+    ];
+    await peer.call(root + "/operations", "POST", {
+      id: crypto.randomUUID(),
+      op: crypto.randomUUID(),
+      base: 0,
+      value: {
+        kind: "purchase",
+        date: new Date(Date.now() + 32400000 - (35 + i) * 86400000).toISOString().slice(0, 10),
+        status: "confirmed",
+        shop: "青空店",
+        lines,
+      },
+    });
+  }
+}
 const rows = await peer.call(`${root}/changes`);
 if (process.env.MANUAL_TEST === "yes" && process.argv[2] === "check") {
   const member = await device();
@@ -49,12 +77,13 @@ if (process.env.MANUAL_TEST === "yes" && process.argv[2] === "check") {
 }
 if (process.argv[2] === "deals") {
   assert.equal(
-    rows.filter((r) => r.value.kind === "item" && r.value.name === "Milk" && r.value.quantity === 1)
-      .length,
+    rows.filter(
+      (r) => r.value.kind === "item" && r.value.name === "FreshMilk" && r.value.quantity === 1,
+    ).length,
     1,
   );
   assert.doesNotMatch(JSON.stringify(rows), /base64|listings|flyer|原稿/);
-  console.log("One Milk item and no flyer data synchronized");
+  console.log("One FreshMilk item and no flyer data synchronized");
 }
 const total = monthly(rows, date.slice(0, 7));
 if (process.argv[2] === "receipt") {

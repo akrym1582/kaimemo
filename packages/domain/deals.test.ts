@@ -82,3 +82,56 @@ test("name aliases must be chosen, membership and maximum quantities constrain e
   assert.equal(valid({ ...item, maxCount: 1, count: 2 }), false);
   assert.equal(valid({ ...item, terms: "条件不明" }), false);
 });
+import { savingsFirst } from "./deals.ts";
+const milk: Listing = { ...item, name: "牛乳", unit: "ml", size: 1000, yen: 198 };
+function invoice(id: string, ...lines: number[][]): Row {
+  return {
+    id,
+    version: 1,
+    value: {
+      kind: "purchase",
+      date: "2026-12-26",
+      status: "confirmed",
+      shop: "青空店",
+      lines: lines.map(([yen, quantity]) => ({
+        name: "牛乳",
+        size: 1000,
+        quantity,
+        unit: "ml",
+        yen,
+      })),
+    },
+  };
+}
+test("per-checkout median and minimum are invariant to splitting, including mixed prices", () => {
+  const rest = [invoice("B", [220, 1]), invoice("C", [220, 1])];
+  const run = (a: Row) => evaluate(milk, [a, ...rest], now, now, 1, true);
+  const grouped = run(invoice("A", [450, 3]));
+  assert.deepEqual(grouped, run(invoice("A", [150, 1], [150, 1], [150, 1])));
+  assert.deepEqual(grouped, run(invoice("A", [120, 1], [330, 2])));
+  assert.equal(grouped.frequency, 3);
+  assert.equal(grouped.median, 22);
+  assert.equal(grouped.min, 15);
+  assert.equal(grouped.difference, 22);
+});
+test("verified positive savings precede frequent expensive, unverified, expired and ineligible items", () => {
+  const data = Array.from({ length: 12 }, (_, i) => invoice(String(i), [220, 1]));
+  const result = (yen: number, n: number, confirmed = true, patch: Partial<Listing> = {}) =>
+    evaluate({ ...milk, yen, ...patch }, data.slice(0, n), now, now, 1, confirmed);
+  const best = result(198, 3),
+    frequent = result(210, 12),
+    tie = result(198, 4),
+    high = result(260, 12),
+    unknown = result(100, 10, false),
+    expired = result(80, 12, true, { end: "2026-12-29T11:50" }),
+    reference = result(20, 2);
+  assert.deepEqual([high, unknown, expired, reference, frequent, best, tie].sort(savingsFirst), [
+    tie,
+    best,
+    frequent,
+    unknown,
+    reference,
+    high,
+    expired,
+  ]);
+});

@@ -197,14 +197,15 @@ if [[ $mode == manual ]];then
    test -n "$before" && test "$before" = "$(adb shell "sha256sum /data/data/$app/files/SQLite/*.db")" || exit 1
    echo 'Encrypted DB unchanged before first launch' >> update.txt
    run_flow owner-update
-   adb push "$project/fixtures/Flyer.pdf" /sdcard/Download/Flyer.pdf
+   adb push "$project/fixtures/Weekly.pdf" /sdcard/Download/Flyer.pdf
    adb shell touch /sdcard/Download/Flyer.pdf
    adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/Flyer.pdf
    adb shell pkill -INT screenrecord || true
    sleep 2
    adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
+   node "$project/scripts/ledger-peer.mjs" deals-history >> ledger.txt
    run_flow owner-deals
-   for shot in deals-home deals-original deals-review deals-added deals-restored;do test -s "$shot.png";done
+   for shot in deals-home deals-original deals-review deals-savings deals-verified deals-added deals-restored;do test -s "$shot.png";done
    node "$project/scripts/ledger-peer.mjs" deals >> ledger.txt
    test -s upgraded.png && test -s intake.png || exit 1
  fi

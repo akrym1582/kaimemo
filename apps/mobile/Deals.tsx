@@ -1,6 +1,14 @@
 import { flyerResult, savedClipping, type Listing } from "@kaimemo/contracts";
 import { japanTime } from "@kaimemo/domain";
-import { blank, evaluate, hints, key, valid, recent } from "../../packages/domain/deals";
+import {
+  blank,
+  evaluate,
+  hints,
+  key,
+  valid,
+  recent,
+  savingsFirst,
+} from "../../packages/domain/deals";
 import { useState, useRef, useEffect } from "react";
 import {
   Alert,
@@ -92,7 +100,7 @@ export function Offers({
     [draft, edit] = useState<Form>(),
     [pixels, preview] = useState<Pixels>(),
     [vision, ask] = useState(false);
-  const [check, confirm] = useState(""),
+  const [check, confirm] = useState<string[]>([]),
     [single, one] = useState("");
   const current = doc?.pages[index],
     entries = current?.listings ?? [];
@@ -119,7 +127,6 @@ export function Offers({
     edit(undefined);
     preview(undefined);
     ask(false);
-    confirm("");
     one("");
     top();
   }
@@ -227,6 +234,7 @@ export function Offers({
     });
     page(0);
     back();
+    confirm([]);
     if (local) {
       choose(-1);
       edit(form(blank));
@@ -399,6 +407,14 @@ export function Offers({
         {editField("セット全体の価格（円）", "yen", true)}
         {options("tax", ["税込", "税別", "?"])}
         {text("日本時間　例 2027-01-02 09:00")}
+        {btn("今日一日を指定", () =>
+          edit({
+            ...draft,
+            start: now.slice(0, 10) + "T00:00",
+            end: now.slice(0, 10) + "T23:59",
+            weekday: "毎日",
+          }),
+        )}
         {editField("開始", "start")}
         {editField("終了", "end")}
         {text("対象曜日")}
@@ -517,7 +533,7 @@ export function Offers({
   const listings = doc.pages
     .flatMap((p, i) =>
       (p.listings ?? []).map((o, j) => {
-        const id = i + "-" + j,
+        const id = JSON.stringify([doc.id, i, j, o]),
           q = single === id ? 1 : o.count;
         return {
           i,
@@ -525,12 +541,12 @@ export function Offers({
           id,
           o,
           q,
-          ...evaluate(o, history, now, date(target) || now, q, check === id),
+          ...evaluate(o, history, now, date(target) || now, q, check.includes(id)),
         };
       }),
     )
     .filter((v) => key(v.o.shop).includes(key(shop)))
-    .sort((a, b) => b.priority - a.priority || a.o.end.localeCompare(b.o.end));
+    .sort((a, b) => savingsFirst(a, b) || a.o.end.localeCompare(b.o.end));
   function read(i: number) {
     if (!source || !doc) return;
     page(i);
@@ -551,6 +567,20 @@ export function Offers({
   }
   return (
     <>
+      {listings[0]?.tier === 0 && (
+        <View style={card}>
+          {text("いちばんお得", true)}
+          {text(
+            listings[0].o.name +
+              " ・ " +
+              listings[0].o.shop +
+              "　予想節約額 " +
+              listings[0].difference +
+              "円",
+            true,
+          )}
+        </View>
+      )}
       <View style={card}>
         {text("チラシ ・ " + doc.pages.length + "ページ", true)}
         {text("原稿と候補は端末に最長24時間。要確認の候補は原稿と照合してください。")}
@@ -588,12 +618,14 @@ export function Offers({
       </View>
       {!!doc.pages.some((p) => p.listings?.length) && (
         <>
-          {text("よく買う順 ・ 直近90日", true)}
-          {text("対象期間内の候補を優先。購入回数は同じ会計を1回と数えます。")}
+          {text("お得な順 ・ 直近90日", true)}
+          {text(
+            "確認済みの予想節約額が大きい順。同額ならよく買う順です。中央値と最安は会計ごとに税込総額を総容量で割った単価から求めます。",
+          )}
           {field("店舗で絞り込む", shop, filter)}
           {field("買い物日時（空欄は今）", target, (s) => {
             plan(s);
-            confirm("");
+            confirm([]);
           })}
           {text(
             "税込単価で比較。メーカー・規格は履歴だけでは判別できません。3回未満や別容量は参考です。",
@@ -652,7 +684,14 @@ export function Offers({
                   .filter(Boolean)
                   .join(" ・ "),
               )}
-              {text(reason, true)}
+              {text(
+                difference === null
+                  ? reason
+                  : difference > 0
+                    ? "条件確認済み ・ お買い得"
+                    : "同額または割高",
+                true,
+              )}
               {!!frequency &&
                 text(
                   frequency +
@@ -668,7 +707,7 @@ export function Offers({
                 q === o.count &&
                 text("掲載単価 " + price.toFixed(1) + "円 / " + unit + o.unit)}
               {compatible.slice(0, 3).map((p) => (
-                <View key={p.lineId}>
+                <View key={p.id}>
                   {text(
                     p.date +
                       " " +
@@ -676,10 +715,12 @@ export function Offers({
                       " " +
                       p.name +
                       " " +
-                      p.size +
-                      p.unit +
-                      " × " +
+                      "合計" +
+                      p.capacity +
+                      o.unit +
+                      " ・ " +
                       p.quantity +
+                      "点" +
                       "　" +
                       p.yen +
                       "円",
@@ -689,10 +730,13 @@ export function Offers({
               {o.count > 1 &&
                 btn(q === 1 ? "セットで買う" : "1点だけ買う", () => {
                   one(q === 1 ? "" : id);
-                  confirm("");
+                  confirm((old) => old.filter((k) => k !== id));
                 })}
               {reason === "同一商品・条件の確認待ち" &&
-                btn("同じ商品で購入条件を満たす", () => confirm(id))}
+                btn("同じ商品で購入条件を満たす", () => {
+                  confirm((old) => [...old, id]);
+                  top();
+                })}
               {difference !== null &&
                 text(
                   difference > 0
@@ -702,7 +746,8 @@ export function Offers({
                       : -difference + "円高い",
                   true,
                 )}
-              {difference !== null && btn("購入条件の確認を解除", () => confirm(""))}
+              {difference !== null &&
+                btn("購入条件の確認を解除", () => confirm((old) => old.filter((k) => k !== id)))}
               {btn("編集する", () => {
                 page(i);
                 choose(j);

@@ -118,12 +118,45 @@ export function evaluate(
 ) {
   const matches =
     (Array.isArray(rows) ? recent(rows, now) : rows).get(key(o.historyName || o.name)) ?? [];
-  const compatible = matches.filter((p) => p.unit === o.unit && p.size > 0);
+  // A receipt contributes exactly one observation, even when a checkout splits
+  // one SKU into several lines. Keep the unrounded, net tax-inclusive price.
+  const unit = o.unit === "個" ? 1 : 100;
+  const lines = matches.filter((p) => p.unit === o.unit && p.size > 0);
+  const purchases = new Map<
+    string,
+    {
+      id: string;
+      date: string;
+      shop: string;
+      name: string;
+      quantity: number;
+      capacity: number;
+      yen: number;
+    }
+  >();
+  for (const p of lines) {
+    const row = purchases.get(p.id) ?? {
+      id: p.id,
+      date: p.date,
+      shop: p.shop,
+      name: p.name,
+      quantity: 0,
+      capacity: 0,
+      yen: 0,
+    };
+    row.yen += p.yen;
+    row.quantity += p.quantity;
+    row.capacity += p.size * p.quantity;
+    purchases.set(p.id, row);
+  }
+  const compatible = Array.from(purchases.values(), (p) => ({
+    ...p,
+    price: (p.yen * unit) / p.capacity,
+  }));
   const sorted = compatible.map((p) => p.price).sort((a, b) => a - b);
   const n = sorted.length,
-    frequency = new Set(compatible.map((p) => p.id)).size;
+    frequency = n;
   const median = n ? (sorted[(n - 1) >> 1] + sorted[n >> 1]) / 2 : 0;
-  const unit = o.unit === "個" ? 1 : 100;
   const price =
     o.size && o.count && o.unit !== "?" && o.tax === "税込" && o.yen
       ? (o.yen * unit) / (o.size * o.count)
@@ -145,8 +178,8 @@ export function evaluate(
                   ? "単位違い"
                   : "履歴なし"
                 : frequency < 3 ||
-                    compatible.length !== matches.length ||
-                    compatible.some((p) => p.size !== o.size) ||
+                    lines.length !== matches.length ||
+                    lines.some((p) => p.size !== o.size) ||
                     !median
                   ? "参考"
                   : !confirmed
@@ -165,9 +198,19 @@ export function evaluate(
     difference,
     unit,
     compatible,
-    priority:
-      (["比較可能", "同一商品・条件の確認待ち", "参考"].includes(reason) ? 1000 : 0) +
-      Math.min(frequency, 99) +
-      (difference !== null && price !== null ? Math.max(0, 1 - price / median) : 0),
+    tier:
+      difference !== null
+        ? difference > 0
+          ? 0
+          : 3
+        : reason === "同一商品・条件の確認待ち"
+          ? 1
+          : ["対象時間外", "期限切れ", "対象曜日外"].includes(reason)
+            ? 4
+            : 2,
   };
+}
+type Ranked = ReturnType<typeof evaluate>;
+export function savingsFirst(a: Ranked, b: Ranked) {
+  return a.tier - b.tier || (b.difference ?? 0) - (a.difference ?? 0) || b.frequency - a.frequency;
 }
