@@ -60,6 +60,7 @@ if [[ $EXPO_PUBLIC_MODE == owner ]];then
  if grep '^uses-permission' "$dir/permissions.txt" | grep -Ev "name='(jp.kaimemo.preview.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION|android.permission.(CAMERA|INTERNET))'";then exit 1;fi
  if grep -Eq 'barcode_ui|android.intent.action.SEND|kaimemo_trust' "$dir/manifest.txt" || grep -q '^application-debuggable' "$dir/badging.txt";then exit 1;fi
  if grep -E 'local_ca|kaimemo_trust|Receipt.png|Flyer.png|META-INF/.*[.](RSA|DSA|EC)$' "$dir/files.txt";then exit 1;fi
+ if grep -Eq "PdfChecks|E: instrumentation" "$dir/manifest.txt";then exit 1;fi
  grep -Fq '/Jpan_ctc/optical/lstm_model.fb' "$dir/files.txt"
  tmp=$(mktemp)
  trap 'rm -f "$tmp"' EXIT

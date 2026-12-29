@@ -46,11 +46,12 @@ class PdfSandbox: Service() {
 }
 
 // Only bounded pixel planes are decoded in the application process.
-internal fun isolatedPage(context:Context,bytes:ByteArray,index:Int):Pair<Int,Bitmap?> {
+internal fun isolatedPage(context:Context,bytes:ByteArray,index:Int,timeoutMs:Long=15000):Pair<Int,Bitmap?> {
   require(Build.VERSION.SDK_INT>=30 && index in -1..4)
+  require(bytes.size in 8..4194304 && timeoutMs in 1..15000)
   val ctx=context.applicationContext
   val replies=ArrayBlockingQueue<Message>(1)
-  val callback=Messenger(Handler(Looper.getMainLooper()){ replies.offer(Message.obtain(it));true })
+  val callback=Messenger(Handler(Looper.getMainLooper()){ replies.offer(Message.obtain(it).apply { sendingUid=it.sendingUid });true })
   val connection=object:ServiceConnection {
     override fun onServiceConnected(name:ComponentName, service:IBinder) {
       try {
@@ -67,9 +68,13 @@ internal fun isolatedPage(context:Context,bytes:ByteArray,index:Int):Pair<Int,Bi
     }
     override fun onServiceDisconnected(name:ComponentName){replies.offer(Message.obtain())}
   }
-  check(ctx.bindService(Intent(ctx,PdfSandbox::class.java),connection,Context.BIND_AUTO_CREATE))
+  // Each parse gets a fresh instance: a hung renderer cannot pin the next request.
+  val instance="page"+java.util.UUID.randomUUID().toString().replace("-","")
+  check(ctx.bindIsolatedService(Intent(ctx,PdfSandbox::class.java),Context.BIND_AUTO_CREATE,instance,ctx.mainExecutor,connection))
   try {
-    val r=requireNotNull(replies.poll(15,TimeUnit.SECONDS))
+    val r=replies.poll(timeoutMs,TimeUnit.MILLISECONDS) ?: throw java.util.concurrent.TimeoutException()
+    check(r.sendingUid>=0 && r.sendingUid!=Process.myUid())
+    check(ctx.checkPermission(android.Manifest.permission.INTERNET,-1,r.sendingUid)==android.content.pm.PackageManager.PERMISSION_DENIED)
     if(index==-1){require(r.arg1 in 1..5);return r.arg1 to null}
     require(r.arg1 in 1..1800 && r.arg2 in 1..1800)
     val bmp=Bitmap.createBitmap(r.arg1,r.arg2,Bitmap.Config.ARGB_8888)

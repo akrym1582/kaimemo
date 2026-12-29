@@ -100,6 +100,7 @@ export function Offers({
     [draft, edit] = useState<Form>(),
     [pixels, preview] = useState<Pixels>(),
     [vision, ask] = useState(false);
+  const [planned, decide] = useState<Record<string, boolean>>({});
   const [check, confirm] = useState<string[]>([]),
     [single, one] = useState("");
   const current = doc?.pages[index],
@@ -234,6 +235,7 @@ export function Offers({
     });
     page(0);
     back();
+    decide({});
     confirm([]);
     if (local) {
       choose(-1);
@@ -541,7 +543,7 @@ export function Offers({
           id,
           o,
           q,
-          ...evaluate(o, history, now, date(target) || now, q, check.includes(id)),
+          ...evaluate(o, history, now, date(target) || now, q, check.includes(id), planned[id]),
         };
       }),
     )
@@ -570,6 +572,8 @@ export function Offers({
       {listings[0]?.tier === 0 && (
         <View style={card}>
           {text("いちばんお得", true)}
+          {listings[0].conditional &&
+            text("予定の品だけで条件を満たす場合の商品単体の差額です。追加購入費は含みません。")}
           {text(
             listings[0].o.name +
               " ・ " +
@@ -625,6 +629,7 @@ export function Offers({
           {field("店舗で絞り込む", shop, filter)}
           {field("買い物日時（空欄は今）", target, (s) => {
             plan(s);
+            decide({});
             confirm([]);
           })}
           {text(
@@ -646,6 +651,7 @@ export function Offers({
           price,
           difference,
           reason,
+          conditional,
           compatible,
         }) => {
           const added = rows.some(
@@ -732,11 +738,30 @@ export function Offers({
                   one(q === 1 ? "" : id);
                   confirm((old) => old.filter((k) => k !== id));
                 })}
+              {conditional &&
+                text("差額はこの商品と過去の単価の比較です。併買や追加購入の費用は含みません。")}
               {reason === "同一商品・条件の確認待ち" &&
                 btn("同じ商品で購入条件を満たす", () => {
+                  decide((old) => {
+                    const next = { ...old };
+                    delete next[id];
+                    return next;
+                  });
                   confirm((old) => [...old, id]);
-                  top();
+                  if (!conditional) top();
                 })}
+              {reason === "購入予定の確認待ち" && (
+                <>
+                  {text("元から買う予定の品と数量だけで条件を満たしますか？")}
+                  {btn("はい、追加支出なし", () => {
+                    decide((old) => ({ ...old, [id]: true }));
+                    top();
+                  })}
+                  {btn("追加購入が必要", () => decide((old) => ({ ...old, [id]: false })))}
+                </>
+              )}
+              {reason === "追加支出あり ・ 比較対象外" &&
+                btn("購入予定を見直す", () => confirm((old) => old.filter((k) => k !== id)))}
               {difference !== null &&
                 text(
                   difference > 0

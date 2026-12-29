@@ -4,6 +4,16 @@ const path = require("node:path");
 
 function demoEntry(config) {
   return withAndroidManifest(config, (cfg) => {
+    if (process.env.EXPO_PUBLIC_MODE === "upgrade") {
+      cfg.modResults.manifest.instrumentation = [
+        {
+          $: {
+            "android:name": "jp.kaimemo.device.PdfChecks",
+            "android:targetPackage": "jp.kaimemo.manual",
+          },
+        },
+      ];
+    }
     const app = cfg.modResults.manifest.application[0];
     if (["upgrade", "owner"].includes(process.env.EXPO_PUBLIC_MODE)) {
       app.service ??= [];

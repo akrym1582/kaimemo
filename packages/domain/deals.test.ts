@@ -15,8 +15,8 @@ const item: Listing = {
   start: "2026-12-29T09:00",
   end: "2026-12-29T20:00",
   tax: "税込",
-  member: "会員限定",
-  terms: "会員限定",
+  member: "制限なし",
+  terms: "条件なし",
 };
 const rows: Row[] = [200, 158, 120].map((yen, i) => ({
   id: String(i),
@@ -31,7 +31,7 @@ const rows: Row[] = [200, 158, 120].map((yen, i) => ({
 }));
 test("confirmed conditions and 90-day median, no false bargain", () => {
   const check = (patch: Partial<Listing>, q = 1) =>
-    evaluate({ ...item, ...patch }, rows, now, now, q, true);
+    evaluate({ ...item, ...patch }, rows, now, now, q, true, true);
   assert.equal(check({}).difference, 18);
   assert.equal(check({}).median, 39.5);
   assert.equal(check({}).min, 30);
@@ -134,4 +134,20 @@ test("verified positive savings precede frequent expensive, unverified, expired 
     high,
     expired,
   ]);
+});
+test("qualifying spend must already be planned; no upsell counted as savings", () => {
+  for (const patch of [
+    { minSpend: 1200 },
+    { terms: "食パン購入必須" },
+    { member: "会員限定" as const },
+    { count: 2 },
+  ]) {
+    const o = { ...item, ...patch };
+    for (const planned of [false, undefined]) {
+      const r = evaluate(o, rows, now, now, o.count, true, planned);
+      assert.equal(r.difference, null);
+      assert.notEqual(r.tier, 0);
+    }
+    assert.equal(evaluate(o, rows, now, now, o.count, true, true).tier, 0);
+  }
 });

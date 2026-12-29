@@ -115,6 +115,7 @@ export function evaluate(
   target = now,
   quantity = o.count,
   confirmed = false,
+  plannedOnly?: boolean,
 ) {
   const matches =
     (Array.isArray(rows) ? recent(rows, now) : rows).get(key(o.historyName || o.name)) ?? [];
@@ -161,6 +162,8 @@ export function evaluate(
     o.size && o.count && o.unit !== "?" && o.tax === "税込" && o.yen
       ? (o.yen * unit) / (o.size * o.count)
       : null;
+  const conditional =
+    !!o.minSpend || o.terms !== "条件なし" || o.member === "会員限定" || o.count > 1;
   const reason =
     !o.verified || !valid(o)
       ? "要確認"
@@ -184,12 +187,17 @@ export function evaluate(
                   ? "参考"
                   : !confirmed
                     ? "同一商品・条件の確認待ち"
-                    : "比較可能";
+                    : conditional && plannedOnly !== true
+                      ? plannedOnly === false
+                        ? "追加支出あり ・ 比較対象外"
+                        : "購入予定の確認待ち"
+                      : "比較可能";
   const difference =
     reason === "比較可能" && price !== null
       ? Math.round(((median - price) * o.size * o.count) / unit)
       : null;
   return {
+    conditional,
     reason,
     median,
     min: sorted[0],

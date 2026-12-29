@@ -84,6 +84,13 @@ appId: jp.kaimemo.manual
     element: 制限なし
 - tapOn: 制限なし
 - scrollUntilVisible:
+    element:
+      id: ほかに必要な購入額（円）
+- tapOn:
+    id: ほかに必要な購入額（円）
+- inputText: "1000"
+- hideKeyboard
+- scrollUntilVisible:
     element: ほかの条件なし
 - tapOn: ほかの条件なし
 - scrollUntilVisible:
@@ -100,6 +107,21 @@ appId: jp.kaimemo.manual
 - scrollUntilVisible:
     element: 同じ商品で購入条件を満たす
 - tapOn: 同じ商品で購入条件を満たす
+- scrollUntilVisible:
+    element: 追加購入が必要
+- takeScreenshot: deals-basket
+- tapOn: 追加購入が必要
+- scrollUntilVisible:
+    element: 購入予定を見直す
+- assertNotVisible: 予想節約額 22円
+- tapOn: 購入予定を見直す
+- scrollUntilVisible:
+    direction: UP
+    element: 同じ商品で購入条件を満たす
+- tapOn: 同じ商品で購入条件を満たす
+- scrollUntilVisible:
+    element: はい、追加支出なし
+- tapOn: はい、追加支出なし
 - extendedWaitUntil:
     visible: いちばんお得
     timeout: 10000
