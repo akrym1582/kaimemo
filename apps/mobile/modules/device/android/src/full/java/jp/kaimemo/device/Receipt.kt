@@ -48,7 +48,7 @@ internal fun decodeReceipt(data: ByteArray): Bitmap {
   return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
 }
 
-internal fun recognize(bitmap: Bitmap, vision: Boolean = false): Map<String,String> {
+internal fun recognize(bitmap: Bitmap, vision: Boolean = false, columns:Boolean=false): Map<String,String> {
   require(bitmap.width.toLong()*bitmap.height <= 16000000)
   val scale = minOf(1f, 1800f / maxOf(bitmap.width,bitmap.height))
   val pixels = Bitmap.createScaledBitmap(bitmap,(bitmap.width*scale).toInt(),(bitmap.height*scale).toInt(),true)
@@ -66,7 +66,10 @@ internal fun recognize(bitmap: Bitmap, vision: Boolean = false): Map<String,Stri
     }
     require(out.size() <= 450000)
     val positions = lines.joinToString(",") { (((it.boundingBox?.centerY() ?: 0)*100)/pixels.height).toString() }
-    return mapOf("positions" to positions,"raw" to text, "image" to Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP))
+    val horizontal=if(columns) mapOf("columns" to lines.joinToString(",") { line ->
+      line.boundingBox?.let { "${it.left*1000/pixels.width}:${it.right*1000/pixels.width}" } ?: ""
+    }) else emptyMap()
+    return horizontal + mapOf("positions" to positions,"raw" to text, "image" to Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP))
   } finally {
     client.close()
   }

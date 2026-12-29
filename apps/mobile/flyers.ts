@@ -9,13 +9,19 @@ export type FlyerEdit =
       entries: import("../../packages/contracts/index.ts").Listing[];
       sent?: true;
     }
-  | { type: "import"; doc: Flyer; data: string }
+  | { type: "import"; doc: Flyer; data: string; isolatedPdf?: boolean }
   | { type: "remove"; id: string }
   | { type: "page"; id: string; index: number; page: Flyer["pages"][number] };
 
 export function editFlyer(book: Book, edit: FlyerEdit) {
   if (edit.type === "import") {
-    if (book.flyer || !edit.data || edit.data.length > 5600000) throw Error("Already imported");
+    if (
+      book.flyer ||
+      !edit.data ||
+      edit.data.length >
+        4 * Math.ceil(((edit.doc.pdf && edit.isolatedPdf ? 8 : 4) * 1024 * 1024) / 3)
+    )
+      throw Error("Already imported");
     book.flyer = edit.doc;
     book.source = edit.data;
     return;

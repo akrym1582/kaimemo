@@ -3,6 +3,7 @@ import { japanTime } from "@kaimemo/domain";
 import {
   blank,
   evaluate,
+  printedMoney,
   hints,
   key,
   valid,
@@ -27,7 +28,7 @@ import { Photo } from "./Photo";
 import { decimal } from "./number";
 import { api, Denied, Reauthenticate } from "./session";
 import type { Offers as Legacy } from "./Offers";
-type Pixels = { image: string; raw: string; positions: string };
+type Pixels = { image: string; raw: string; positions: string; columns?: string };
 const device = requireNativeModule<{
   scanPhoto(photo: unknown, vision: boolean): Promise<Pixels>;
   pickReceipt(flyer: boolean): Promise<string | null>;
@@ -61,6 +62,10 @@ const same = (a: Listing, b: Listing) =>
   a.unit === b.unit &&
   a.count === b.count &&
   a.yen === b.yen &&
+  a.printedGross === b.printedGross &&
+  a.printedNet === b.printedNet &&
+  a.dateLabel === b.dateLabel &&
+  a.coupon === b.coupon &&
   a.start === b.start &&
   a.end === b.end &&
   a.member === b.member &&
@@ -144,7 +149,7 @@ export function Offers({
             "処理できません",
             label === "AI で解析中"
               ? "期限・利用枠・接続を確認してください。結果不明でも料金が発生する場合があります。自動再送しません。端末で編集できます。"
-              : "形式・読み取り権限・空き容量をご確認ください。手入力もできます。",
+              : "画像4 MiB・PDF 8 MiBと5ページまで。形式・読み取り権限・空き容量をご確認ください。手入力もできます。",
           );
       })
       .finally(() => {
@@ -224,6 +229,7 @@ export function Offers({
     await persist({
       type: "import",
       data: file.data,
+      isolatedPdf: file.pdf,
       doc: {
         id: randomUUID(),
         hash,
@@ -297,7 +303,7 @@ export function Offers({
         )}
         {btn("特売を手入力", () => run("準備中", () => create(true)))}
         {text(
-          "JPEG・PNG・PDF（Android 11 以上、5ページまで）。4 MB以内。原稿と候補はこの端末だけに最長24時間保存。",
+          "画像は4 MiB、PDFは8 MiB・5ページまで（Android 11 以上）。原稿と候補はこの端末だけに最長24時間保存。",
         )}
       </View>
     );
@@ -318,6 +324,8 @@ export function Offers({
       size: decimal(draft.size || "0"),
       count: decimal(draft.count || "0"),
       yen: decimal(draft.yen || "0"),
+      printedGross: draft.printedGross ? (printedMoney(draft.printedGross) ?? null) : undefined,
+      printedNet: draft.printedNet ? (printedMoney(draft.printedNet) ?? null) : undefined,
       start: date(draft.start),
       end: date(draft.end),
       verified,
@@ -325,7 +333,7 @@ export function Offers({
     if (!parsed.success || !parsed.data.name || (verified && !valid(parsed.data)))
       return Alert.alert(
         "入力を確認",
-        "店名、商品名、税込の合計価格、容量と単位、点数（1〜99）、開始・終了日時、曜日、条件を確認してください。会員条件や購入上限も確認してください。金額は整数で入力します。",
+        "店名、商品名、税込の合計価格、容量と単位、点数（1〜99）、開始・終了日時、曜日、条件を確認してください。会員条件や購入上限も確認してください。支払額は整数、掲載額は小数第2位まで。クーポンや端数が未確定なら「要確認で保存」を選んでください。",
       );
     const o = parsed.data;
     if (
@@ -345,7 +353,7 @@ export function Offers({
     const editField = (label: string, k: keyof Form, numeric = false) =>
       field(
         label,
-        String(draft[k]),
+        String(draft[k] ?? ""),
         (s) => edit({ ...draft, [k]: s, ...(k === "name" ? { historyName: undefined } : {}) }),
         numeric,
       );
@@ -405,6 +413,12 @@ export function Offers({
         {editField("1点の容量・個数", "size", true)}
         {options("unit", ["g", "ml", "個", "?"])}
         {editField("セット点数（単品は1）", "count", true)}
+        {draft.dateLabel && text("紙面の候補 ・ " + draft.dateLabel + "（日時を確認）")}
+        {editField("掲載税抜額（任意）", "printedNet", true)}
+        {editField("掲載税込額（任意・小数可）", "printedGross", true)}
+        {text(
+          "下の価格はセット全体の金額です。税込の支払額が不明なときは空欄で「要確認で保存」。小数は自動で丸めません。",
+        )}
         {editField("セット全体の価格（円）", "yen", true)}
         {options("tax", ["税込", "税別", "?"])}
         {text("日本時間　例 2027-01-02 09:00")}
@@ -426,7 +440,9 @@ export function Offers({
         {editField("ほかに必要な購入額（円）", "minSpend", true)}
         {editField("併買などの条件", "terms")}
         {btn("ほかの条件なし", () => edit({ ...draft, terms: "条件なし" }))}
-        {btn("原稿と照合して保存", () => save(true), true)}
+        {draft.coupon
+          ? text("クーポンの可能性があります。要確認で保存し、節約額の計算から外します。")
+          : btn("原稿と照合して保存", () => save(true), true)}
         {btn("要確認で保存", () => save(false))}
         {entry >= 0 &&
           btn("この商品を外す", () =>
@@ -514,7 +530,7 @@ export function Offers({
               })}
             {current.sent && text("AI 送信手続き済み。結果不明でも再送しません。")}
             {entries.map((o, i) =>
-              btn("訂正 " + (i + 1) + " " + o.name, () => {
+              btn("訂正 " + (i + 1) + " " + (o.name || "商品名を確認"), () => {
                 choose(i);
                 edit(form(o));
                 top();
@@ -560,7 +576,7 @@ export function Offers({
           id: doc.id,
           index: i,
           revision: 0,
-          entries: hints(pic.raw, pic.positions),
+          entries: hints(pic.raw, pic.positions, pic.columns),
         });
       preview(pic);
       top();
@@ -658,7 +674,17 @@ export function Offers({
           );
           return (
             <View key={id} style={card}>
-              {text(o.name + "　" + (o.yen || "不明") + "円 ・ " + o.tax, true)}
+              {text(
+                (o.name || "商品名を確認") +
+                  "　" +
+                  (o.yen ? o.yen + "円 ・ " + o.tax : "支払額未確認"),
+                true,
+              )}
+              {o.coupon && text("クーポンの可能性 ・ 比較対象外")}
+              {o.printedNet && text("掲載税抜 " + o.printedNet + "円")}
+              {o.printedGross &&
+                text("掲載税込 " + o.printedGross + "円" + (!o.yen ? " ・ 参考" : ""))}
+              {o.dateLabel && text("紙面の候補 ・ " + o.dateLabel)}
               {text(
                 o.shop +
                   "　" +

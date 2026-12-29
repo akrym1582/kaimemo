@@ -29,7 +29,7 @@ appId: jp.kaimemo.manual
       - tapOn:
           point: "15%,33%"
 - extendedWaitUntil:
-    visible: "チラシ ・ 3ページ"
+    visible: "チラシ ・ 2ページ"
     timeout: 30000
 - scrollUntilVisible:
     element: 1ページを端末で読む
@@ -119,7 +119,7 @@ appId: jp.kaimemo.manual
 - takeScreenshot: deals-terms
 - tapOn: 原稿と照合して保存
 - extendedWaitUntil:
-    visible: "チラシ ・ 3ページ"
+    visible: "チラシ ・ 2ページ"
     timeout: 15000
 - assertNotVisible: いちばんお得
 - scrollUntilVisible:
@@ -167,7 +167,7 @@ appId: jp.kaimemo.manual
     visible: 同期済み
     timeout: 30000
 - tapOn: 特売
-- assertVisible: "チラシ ・ 3ページ"
+- assertVisible: "チラシ ・ 2ページ"
 - scrollUntilVisible:
     element: 買い物リストに追加済み
     timeout: 45000

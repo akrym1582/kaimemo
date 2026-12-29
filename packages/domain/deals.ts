@@ -20,9 +20,10 @@ export function valid(o: Listing) {
     o.yen &&
     o.unit !== "?" &&
     o.tax === "税込" &&
+    !o.coupon &&
     o.weekday !== "?" &&
     o.terms.trim() &&
-    !/不明|要確認|[?？]/.test(o.terms) &&
+    !/不明|要確認|クーポン|割引券|[?？]/.test(o.terms) &&
     o.member &&
     o.member !== "?" &&
     (!o.maxCount || o.maxCount >= o.count) &&
@@ -47,47 +48,144 @@ export const blank: Listing = {
   tax: "?",
   verified: false,
 };
-// Keep unassociated price lines separate. Never infer the period or unconditional eligibility.
-export function hints(raw: string, ys: string) {
+// Keep printed money in base 10. A fractional price is not a confirmed amount due.
+export function printedMoney(value: string) {
+  const s = value.normalize("NFKC").trim();
+  return /^(?:[1-9]\d{0,6}|[1-9]\d{0,2}(?:,\d{3}){1,2})(?:\.\d{1,2})?$/.test(s) &&
+    s.replaceAll(",", "").split(".")[0].length <= 7
+    ? s.replaceAll(",", "")
+    : undefined;
+}
+const packLabel = /^(?:\d+(?:g|ml)×)?\d+(?:食|本|個)(?:入り?|パック)$|^\d*パック$/i;
+export function hints(raw: string, ys: string, columns?: string) {
   const lines = raw
     .normalize("NFKC")
     .split("\n")
     .map((l) => l.replace(/\s/g, ""));
-  const shop = lines.find((l) => /店$|マート$|商店$/.test(l) && l.length <= 40) ?? "";
-  const stampFor = (prefix: string) => {
-    const s =
-      lines
-        .find((l) => l.startsWith(prefix))
-        ?.slice(2)
-        .replaceAll("/", "-") ?? "";
-    const d = s.slice(0, 10) + "T" + s.slice(10);
-    return stamp(d) ? d : "";
+  const shops = lines.filter((l) => /店$|マート$|商店$/.test(l) && l.length <= 40);
+  const shop = shops.length === 1 ? shops[0] : "";
+  const heights = ys.split(",").map(Number);
+  const boxes = columns?.split(",").map((v) => v.split(":").map(Number));
+  const near = (i: number, j: number, anchor = i) => {
+    if (!boxes) return true;
+    const [l, r] = boxes[i] ?? [],
+      [a, b] = boxes[j] ?? [];
+    return (
+      Math.abs(heights[anchor] - heights[j]) <= 14 &&
+      Math.abs(heights[i] - heights[j]) <= 32 &&
+      Math.min(r, b) - Math.max(l, a) >= 0.5 * Math.min(r - l, b - a) &&
+      r > l &&
+      b > a
+    );
   };
   const list: Listing[] = [];
   for (const [i, line] of lines.entries()) {
-    const m = /^(.*?)(税込|税別|本体)?([1-9]\d{0,5})円$/.exec(
-      line.replace(/(\d),(?=\d{3}円)/, "$1"),
-    );
-    if (!m || /以上|合計|値引|割引|引き/.test(line)) continue;
-    const prefix = m[1] || lines[i - 1] || "";
-    const spec = /(\d{1,5})(kg|g|ml|l|個)$/i.exec(prefix);
-    const name = (spec ? prefix.slice(0, spec.index) || lines[i - 2] : prefix) ?? "";
+    // Do not parse the suffix of an invalid amount or a spend threshold.
+    if (line.length > 150 || /以上|合計|値引|割引|引き|クーポン|より|から/.test(line)) continue;
+    const inline = /^([^円]*(?:税別|税抜き?|本体)[\d,.]+円)\(?税込み?([\d,.]+)円\)?$/.exec(line);
+    const priceLine = inline?.[1] ?? line;
+    if (priceLine.slice(0, -2).includes("円")) continue;
+    const match = /^(.*?)(?:\()?(税込み?|税別|税抜き?|本体)?([\d,.]+)円\)?$/.exec(priceLine);
+    if (!match || (/[\d.,円]$/.test(match[1]) && !match[2])) continue;
+    const money = printedMoney(match[3]);
+    if (!money) continue;
+    const tax = match[2]?.startsWith("税込") ? "税込" : match[2] ? "税別" : "?";
+    const previous: number[] = [];
+    for (let j = i - 1; j >= 0 && i - j <= 10 && previous.length < 4; j--) {
+      // A name may sit two rows above its price. Chain only short gaps,
+      // retaining horizontal overlap with the price itself across all rows.
+      if (!near(i, j, previous.at(-1) ?? i)) continue;
+      if (/[円]|以上|クーポン/.test(lines[j])) break;
+      previous.push(j);
+    }
+    const prior = lines[previous[0]] ?? "";
+    const prefix = match[1] || prior;
+    const multi = /([1-9]\d?)(点|個)で$/.exec(prefix);
+    const bulk = /100g(?:当たり|あたり)$/i.exec(prefix);
+    const pack = /(?:\d+(?:g|ml)×)?\d+(?:食|本|個)(?:入り?|パック)$|パック$/i.test(prefix);
+    const sizeMatch = /(\d{1,5})(kg|g|ml|l|個)$/i.exec(prefix);
+    const spec = sizeMatch && !/[\d.,]$/.test(prefix.slice(0, sizeMatch.index)) ? sizeMatch : null;
+    const label = multi || bulk || spec;
+    const candidate = label
+      ? prefix.slice(0, label.index) || (match[1] ? prior : lines[previous[1]])
+      : pack
+        ? lines[previous[1]]
+        : prefix;
+    // A pack size above a set price describes one item, not the set or its name.
+    const wrapped = multi?.index === 0 && candidate && packLabel.test(candidate) ? candidate : "";
+    const packIndex = match[1] ? 0 : 1;
+    const title = previous[packIndex + 1];
+    const name = wrapped
+      ? boxes &&
+        title !== undefined &&
+        heights[title] < heights[previous[packIndex]] &&
+        near(previous[packIndex], title)
+        ? lines[title]
+        : ""
+      : candidate;
+    const pieces = /^([1-9]\d{0,3})個入り?$/.exec(wrapped);
     const u = spec?.[2].toLowerCase();
+    const dateLabel = previous
+      .map((j) => lines[j])
+      .find((l) => /^(?:\d{1,2}月\d{1,2}日|[月火水木金土日]曜日?)限定$/.test(l));
+    const next = lines[i + 1] ?? "";
+    const paired =
+      tax === "税別" && near(i, i + 1) ? /^\(?税込み?([\d,.]+)円\)?$/.exec(next) : null;
+    const gross = inline ? printedMoney(inline[2]) : paired ? printedMoney(paired[1]) : undefined;
+    if (
+      tax === "税込" &&
+      !match[1] &&
+      i > 0 &&
+      near(i, i - 1) &&
+      /(?:税別|税抜き?|本体)[\d,.]+円\)?$/.test(lines[i - 1]) &&
+      list.at(-1)?.printedGross === money
+    )
+      continue;
+    const printedGross = gross ?? (tax === "税込" && money.includes(".") ? money : undefined);
+    const amount = gross ?? money;
+    const coupon = lines
+      .slice(Math.max(i - 4, 0), i + 5)
+      .some((s, k) => /クーポン|割引券/.test(s) && near(i, Math.max(i - 4, 0) + k));
     list.push({
       ...blank,
       shop,
-      name: name.slice(0, 50),
-      start: stampFor("開始"),
-      end: stampFor("終了"),
-      size:
-        spec && Number(spec[1]) <= (u === "kg" || u === "l" ? 999 : 99999)
-          ? Number(spec[1]) * (u === "kg" || u === "l" ? 1000 : 1)
-          : 0,
-      unit:
-        u === "g" || u === "kg" ? "g" : u === "l" || u === "ml" ? "ml" : u === "個" ? "個" : "?",
-      yen: Number(m[3]),
-      tax: m[2] === "税込" ? "税込" : m[2] ? "税別" : "?",
-      position: Math.min(100, Math.max(0, Number(ys.split(",")[i]) || 0)),
+      name:
+        name &&
+        name !== shop &&
+        !packLabel.test(name) &&
+        !/円|限定|以上|クーポン|あたり|当たり|点で$|^[\d.,]+(?:kg|g|ml|l|個)$/i.test(name)
+          ? name.slice(0, 50)
+          : "",
+      size: pieces
+        ? Number(pieces[1])
+        : bulk
+          ? 100
+          : spec && Number(spec[1]) <= (u === "kg" || u === "l" ? 999 : 99999)
+            ? Number(spec[1]) * (u === "kg" || u === "l" ? 1000 : 1)
+            : 0,
+      unit: pieces
+        ? "個"
+        : bulk || u === "g" || u === "kg"
+          ? "g"
+          : u === "l" || u === "ml"
+            ? "ml"
+            : u === "個"
+              ? "個"
+              : "?",
+      count: multi ? Number(multi[1]) : 1,
+      terms:
+        multi || bulk || pack
+          ? "要確認 ・ " +
+            (wrapped ? wrapped.slice(-40) + " ・ " : "") +
+            (wrapped ? prefix + money + "円" : prefix).slice(-45)
+          : "",
+      dateLabel,
+      coupon: coupon || undefined,
+      printedGross,
+      printedNet: tax === "税別" ? money : undefined,
+      yen: amount.includes(".") ? 0 : Number(amount),
+      tax: gross ? "税込" : tax,
+      position: Math.min(100, Math.max(0, heights[i] || 0)),
     });
     if (list.length === 20) break;
   }

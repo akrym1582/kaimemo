@@ -17,7 +17,7 @@ class PdfSandbox: Service() {
       try {
         val input=requireNotNull(request.data.getParcelable<SharedMemory>("input"))
         val data=input.use {
-          require(it.size in 8..4194304)
+          require(it.size in 8..pdfLimit)
           val buf=it.mapReadOnly()
           try { ByteArray(it.size).also { out -> buf.get(out) } }
           finally { SharedMemory.unmap(buf) }
@@ -46,9 +46,14 @@ class PdfSandbox: Service() {
 }
 
 // Only bounded pixel planes are decoded in the application process.
+private val active=java.util.concurrent.atomic.AtomicBoolean()
 internal fun isolatedPage(context:Context,bytes:ByteArray,index:Int,timeoutMs:Long=15000):Pair<Int,Bitmap?> {
+  check(active.compareAndSet(false,true))
+  try {return renderIsolated(context,bytes,index,timeoutMs)} finally {active.set(false)}
+}
+private fun renderIsolated(context:Context,bytes:ByteArray,index:Int,timeoutMs:Long=15000):Pair<Int,Bitmap?> {
   require(Build.VERSION.SDK_INT>=30 && index in -1..4)
-  require(bytes.size in 8..4194304 && timeoutMs in 1..15000)
+  require(bytes.size in 8..pdfLimit && timeoutMs in 1..15000)
   val ctx=context.applicationContext
   val replies=ArrayBlockingQueue<Message>(1)
   val callback=Messenger(Handler(Looper.getMainLooper()){ replies.offer(Message.obtain(it).apply { sendingUid=it.sendingUid });true })

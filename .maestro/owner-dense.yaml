@@ -1,0 +1,58 @@
+appId: jp.kaimemo.manual
+---
+- launchApp
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 30000
+- tapOn: 特売
+- scrollUntilVisible:
+    element: 2ページを端末で読む
+- tapOn: 2ページを端末で読む
+- extendedWaitUntil:
+    visible: 一覧に戻る
+    timeout: 45000
+- takeScreenshot: dense-original
+- scrollUntilVisible:
+    element: "訂正 1 白桃ゼリー"
+- scrollUntilVisible:
+    element: "訂正 3 星のパン"
+- assertVisible: "訂正 2 赤い果実"
+- assertNotVisible: "更新できません.*"
+- takeScreenshot: dense-ocr
+- scrollUntilVisible:
+    direction: UP
+    element: 一覧に戻る
+- tapOn: 一覧に戻る
+- scrollUntilVisible:
+    element: ".*掲載税込 192[.]24円 ・ 参考.*"
+    timeout: 50000
+- assertNotVisible: 予想節約額 24円
+- takeScreenshot: dense-reference
+- scrollUntilVisible:
+    element: ".*星のパン.*350円.*"
+- scrollUntilVisible:
+    element: ".*5個 × 2点.*要確認.*5個入り.*2点で.*"
+- assertVisible: "クーポンの可能性 ・ 比較対象外"
+- assertNotVisible: "同じ商品で購入条件を満たす"
+- takeScreenshot: dense-pack
+
+# Cold reopen without invoking the renderer or OCR again.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 30000
+- assertVisible: "2,000 円"
+- tapOn: 特売
+- scrollUntilVisible:
+    element: 2ページの原稿を確認
+- scrollUntilVisible:
+    element: 買い物リストに追加済み
+    timeout: 45000
+- scrollUntilVisible:
+    element: ".*掲載税込 192[.]24円 ・ 参考.*"
+    timeout: 50000
+- scrollUntilVisible:
+    element: ".*5個 × 2点.*要確認.*5個入り.*2点で.*"
+- assertVisible: "クーポンの可能性 ・ 比較対象外"
+- takeScreenshot: dense-reopened
