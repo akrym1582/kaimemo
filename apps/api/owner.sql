@@ -13,3 +13,11 @@ CREATE TABLE owner_limits (
  family_month INTEGER NOT NULL CHECK(family_month BETWEEN 1 AND 1550000000),
  lifetime INTEGER NOT NULL CHECK(lifetime BETWEEN 1 AND 5000000000)
 ) STRICT;
+
+-- One private, fixed trial window. Not the normal owner policy.
+CREATE TABLE owner_trial (
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ starts INTEGER NOT NULL CHECK(starts>0),
+ expires INTEGER NOT NULL CHECK(expires>starts AND expires-starts<=604800),
+ stopped INTEGER NOT NULL DEFAULT 0 CHECK(stopped IN(0,1))
+) STRICT;

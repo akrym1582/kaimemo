@@ -47,6 +47,8 @@ export default {
       const profile = bindings[ownerRelease];
       if (profile && req.method === "GET" && new URL(req.url).pathname === "/v1/me") {
         const capability = ownerCapability(AIG_RUN_TOKEN, OWNER_LUNA_CONFIG);
+        if (capability?.trialStart)
+          profile.trial = { starts: capability.trialStart, expires: capability.ownerExpires };
         profile.analysis =
           !!capability &&
           inputCeiling("text") <= capability.text &&

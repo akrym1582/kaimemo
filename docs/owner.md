@@ -15,7 +15,7 @@ Node 26、pnpm 11、JDK 17、Android SDK 36。非公開のクリーンなビル�
 
 所有者の隔離署名環境で同一証明書を確認し、APPROVED_UNSIGNED_SHA256 に照合した値を設定。既存の PREVIEW_KEYSTORE、PREVIEW_STORE_PASSWORD と証明書指紋で bash scripts/preview-sign.sh 入力.apk 新規出力.apk を使用。署名後の SHA-256 と証明書を再確認して非公開で配布。旧版を消さず上書きする。署名不一致なら中止。アンインストールやデータ消去で解決しない。
 
-## AI の追加許可
+## 通常の AI 設定（今回は無効）
 
 - Gateway 管理者は認証必須の kaimemo、Azure default 専用、プロバイダー資格情報必須、モデル制限、本文ログ・キャッシュ・再送・代替・自動補充なし、日額 $0.05 を確認。Worker もリクエスト本文や応答を記録しない。Azure BYOK には Cloudflare ZDR を仮定できず、store=false も保持ゼロを保証しない。処理地域、監視用保持、請求単価を別途確認。
 - Worker Secret の AIG_RUN_TOKEN は当該アカウントの AI Gateway Run のみ。Azure キーは Gateway に留める。OWNER_LUNA_CONFIG は次の厳密な JSON。非公開で account と resource、検証・失効 Unix 秒、入力と出力の最高適用単価（1 token 当たり nano USD、キャッシュ割引なし）を置換する。下記は意図的に無効。承認は最大7日で自動延長なし。
@@ -37,13 +37,32 @@ Node 26、pnpm 11、JDK 17、Android SDK 36。非公開のクリーンなビル�
 
 ## 停止と復旧
 
-まず luna_policy の期限を過去に変更し、新規予約を止める。送信済み処理の取消や返金は保証できない。OWNER_LUNA_CONFIG を外し、手入力・同期・端末変換を再確認。pilot と owner_luna の許可は別管理。必要なら経路を閉じる。旧版への Worker 切り戻しは DO ライフサイクルとバインドの一致を確認した場合に限る。D1 と DO の内容は戻らず、旧 Worker はレシート付き書き込みを拒否するため、更新後は原則 AI 停止と前進修正を選ぶ。APK も code 2 に下げず、同署名のより大きい code で修正する。途中障害でもテーブル・許可・家族データを一括削除しない。
+試験では owner_trial の stopped を 1 にする。通常設定では luna_policy の期限を過去に変更し、新規予約を止める。送信済み処理の取消や返金は保証できない。OWNER_LUNA_CONFIG を外し、手入力・同期・端末変換を再確認。pilot と owner_luna の許可は別管理。必要なら経路を閉じる。旧版への Worker 切り戻しは DO ライフサイクルとバインドの一致を確認した場合に限る。D1 と DO の内容は戻らず、旧 Worker はレシート付き書き込みを拒否するため、更新後は原則 AI 停止と前進修正を選ぶ。APK も code 2 に下げず、同署名のより大きい code で修正する。途中障害でもテーブル・許可・家族データを一括削除しない。
 
 ## 今回の配布範囲と料金上限の根拠
 
-**この版の実 AI は文字・画像とも停止。** 手入力、端末での日本語 OCR、任意の画像加工、訂正、確定明細の家族同期が更新対象。端末は認証後の家族ごとの有効表示がない限り AI 送信を提示しない。有効表示は権限ではなく、送信時に再検証する。無効のままなら AI 用追加 DDL、秘密設定、予算行は不要。
+**既定では実 AI は文字・画像とも停止。下記の独立した7日試験だけ例外。** 手入力、端末での日本語 OCR、任意の画像加工、訂正、確定明細の家族同期が更新対象。端末は認証後の家族ごとの有効表示がない限り AI 送信を提示しない。有効表示は権限ではなく、送信時に再検証する。無効のままなら AI 用追加 DDL、秘密設定、予算行は不要。
 
 - [Azure のモデル表](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure) にある GPT-6 Luna の入力最大 922,000 を両方式の安全側の上限に採用。[画像の換算表](https://developers.openai.com/api/docs/guides/images-vision) の GPT-5.6 Luna の係数を転用しない。[Azure の画像ガイド](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/gpt-with-vision) でもこのモデルの換算上限は未確認。文字も UTF-8 のバイト数だけでは Azure 側の指示・スキーマ・内部書式を含む上限を証明できない。[OpenAI の事前計数](https://developers.openai.com/api/docs/guides/token-counting) は Responses 向け。Gateway 経由の Azure Chat Completions への適用は確認できていない。計数のため他社に原文を送らない。
-- 最低予約単価でも (922000 × 250 + 4096 × 750) nano USD = $0.233572。日額 $0.05 を $0.183572 超えるため、現在は boundsVerified や鍵があっても owner-bound.ts の独立検査で予約・送信できない。試験では上限の模擬値のみを差し替える。将来、方式別の上限根拠をレビューするまで解除しない。
-- 代替実証案（未実装、別承認必須）は1日1回、他の利用を止めた専用期間に、承認済み総残額から全コンテキスト分を先取りする方法。Gateway 日額設定は維持するが、集計後の抑止は単発の超過を防げない。最高適用単価で最大の超過を提示し、明示的に承認された場合だけ別の検証手順を設ける。残額不足、同時実行、当日既使用、結果不明なら拒否。通常版の上限は変更しない。
+- 最低予約単価でも (922000 × 250 + 4096 × 750) nano USD = $0.233572。日額 $0.05 を $0.183572 超えるため、通常設定では boundsVerified や鍵があっても owner-bound.ts の独立検査で予約・送信できない。試験では上限の模擬値のみを差し替える。将来、方式別の上限根拠をレビューするまで解除しない。
 - owner の AI 専用に provider 25秒、D1 完了期限30秒、Android 読取り33秒、通信全体35秒。予約には許可・セッション・予算の残り30秒超が必要。応答時にも権限を再検証。従来の API と合成プローブの期限は維持。これらは経過時間で、CPU 制限は別。タイムアウトしても課金済みの可能性がある。
+
+## 7日間限定の本番試験
+
+通常の owner-v1、2件限定の合成プローブと混ぜない。公開承認は引き続き空。通常の家族データとログインは AI 設定に依存しない。旧アプリから更新する場合も、まず AI 無効のまま動作を確認する。
+
+1. 管理者は [Azure の料金表](https://azure.microsoft.com/en-us/pricing/details/cognitive-services/openai-service/) と [提供地域](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability) を実際の契約と照合。対象は Standard 従量の Global または Data Zone のみ。Luna の長文入力・読取・30分書込・出力の確認基準はそれぞれ 200/20/250/750 と 240/24/300/900 nano USD/token。全入力を最大300、推論を含む全出力を900で予約・精算する。[分類資料](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/provisioned-throughput-sizing) は分類の参照に限る。通常入力と読取・書込が重複課金されないことも確認。12時間キャッシュ、別 SKU、単価超過、追加の従量料金、分類や処理地域の不明点があれば開始しない。税・為替・個別契約を含む実請求の保証はできない。
+2. [Azure のキャッシュ仕様](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching) では暗黙キャッシュは Gateway の skip-cache、store=false と別。試験の Chat には prompt_cache_options.mode=explicit のみを指定し、breakpoint と TTL 指定なし。12時間指定を禁止。既存の API 日付・BYOK 経由での対応は未確認。初回は別途承認した合成データだけで受理・利用量・課金分類・Worker CPU を確認し、確認前に実レシートを扱わない。拒否時にオプションを外して再送しない。キャッシュ割引・無保持を前提にしない。
+3. Worker Secret の OWNER_LUNA_CONFIG は上の JSON から次の値を置換・追加する。sku は照合した global-standard または data-zone-standard。verifiedAt と expires は固定した開始・終了の Unix 秒で差は最大604800秒。boundsVerified は 922,000 の公式最大値に対する確認。ratesVerified は手順1の再確認が条件。Gateway の日額 $0.05 とログ・キャッシュ無効設定を維持。AIG_RUN_TOKEN 以外の認証情報は追加しない。
+
+```json
+{
+  "purpose":"owner-trial-v1","sku":"data-zone-standard","ratesVerified":true,
+  "gatewayDayNanoUsd":50000000,"text":922000,"image":922000,
+  "inputNanoUsd":300,"outputNanoUsd":900
+}
+```
+
+4. D1 に luna.sql と owner.sql の追加定義を照合し、owner_luna には承認済み本人と家族だけを期限付き登録。通常用の luna_policy と owner_limits は空のまま。最後に owner_trial の単一行へ id=1、starts=verifiedAt、expires=同じ終了秒、stopped=0 を設定する。自動延長・再作成・台帳リセットを行わない。停止は stopped=1。アプリは再接続時にサーバーで許可された家族にのみ試験の期限を表示。処理中・停止時には端末 OCR と手入力で継続できる。
+5. 1回の保留額は 922000 × 300 + 4096 × 900 = 280286400 nano USD（$0.2802864）。JST と UTC それぞれの当日累計が $0.05 未満のときだけ次の1件を予約するため、最大でも $0.3302864 未満。各日 $0.35 を別途検査し、各日境界の前後120秒は停止。Gateway の集計が遅れても D1 で先に判定する。上限は全参加者が共有し、どの個人・家族・端末にもこれを超える別枠はない。過去の保守見積 $1.9426512 を控除した $3.0573488 を全期間・全月合算の限度とする。7日間が8暦日にかかってもこの上限を維持する。別経路での追加利用を禁止し、既利用見積に不足があれば開始しない。
+6. 全体で同時1件、60秒12件以内、両暦日とも50画像・20 MB 以内。予約中は次の1枚を受け付けない。失敗・使用量不整合・処理中失効・タイムアウト・中断時は全額を維持し、日付をまたいでも held または uncertain がある限り全試験を停止する。確認担当者がプロバイダーの使用量を照合するまで再送しない。期限切れや予約停止でも、確定済みのデータを削除しない。

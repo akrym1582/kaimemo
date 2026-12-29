@@ -115,6 +115,16 @@ const ownerRecord = azure.omit({ textHash: true, imageHash: true }).extend({
   text: z.literal(64000),
   image: z.literal(64000),
 });
+const trialRecord = ownerRecord.extend({
+  purpose: z.literal("owner-trial-v1"),
+  sku: z.enum(["global-standard", "data-zone-standard"]),
+  ratesVerified: z.literal(true),
+  gatewayDayNanoUsd: z.literal(50000000),
+  text: z.literal(922000),
+  image: z.literal(922000),
+  inputNanoUsd: z.literal(300),
+  outputNanoUsd: z.literal(900),
+});
 export function ownerCapability(
   token: unknown,
   config: unknown,
@@ -128,14 +138,15 @@ export function ownerCapability(
   )
     return;
   try {
-    const a = ownerRecord.parse(JSON.parse(config));
+    const a = z.discriminatedUnion("purpose", [ownerRecord, trialRecord]).parse(JSON.parse(config));
+    const trial = a.purpose === "owner-trial-v1";
     const rate = (input: number, output: number) =>
       input * a.inputNanoUsd + output * a.outputNanoUsd;
     if (
       a.verifiedAt > now ||
       a.expires <= now + 30 ||
       a.expires - a.verifiedAt > 7 * 86400 ||
-      rate(a.image, outputLimit) >= 25000000
+      (trial ? rate(a.image, outputLimit) > 300000000 : rate(a.image, outputLimit) >= 25000000)
     )
       return;
     return {
@@ -143,8 +154,9 @@ export function ownerCapability(
       text: a.text,
       image: a.image,
       ownerExpires: a.expires,
+      trialStart: trial ? a.verifiedAt : undefined,
       probe: undefined,
-      dispatch: azureDispatch(a, token, fetch),
+      dispatch: azureDispatch(a, token, fetch, trial),
       charge: rate,
       decode: decodeChat,
     };

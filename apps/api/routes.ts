@@ -1,3 +1,4 @@
+import { trialOpen } from "./owner-trial";
 import { calculate } from "@kaimemo/domain";
 
 import { operation } from "@kaimemo/contracts";
@@ -95,14 +96,19 @@ routes.get("/v1/me", async (c) => {
   // Only a display hint. Recheck the actual grant and all limits at reservation.
   if (c.env[ownerRelease]?.analysis) {
     try {
+      const trial = c.env[ownerRelease]?.trial;
       const granted = await db
         .prepare(
-          "SELECT family FROM owner_luna WHERE actor=? AND expires>unixepoch()+30 AND EXISTS(SELECT 1 FROM luna_policy WHERE id=1 AND expires>unixepoch()+30) AND EXISTS(SELECT 1 FROM owner_limits WHERE id=1)",
+          trial
+            ? `SELECT family,expires FROM owner_luna WHERE actor=? AND expires>unixepoch()+30 AND EXISTS(SELECT 1 FROM owner_trial WHERE ${trialOpen()} AND starts=? AND expires=?)`
+            : "SELECT family,expires FROM owner_luna WHERE actor=? AND expires>unixepoch()+30 AND EXISTS(SELECT 1 FROM luna_policy WHERE id=1 AND expires>unixepoch()+30) AND EXISTS(SELECT 1 FROM owner_limits WHERE id=1)",
         )
-        .bind(sub)
-        .all<{ family: string }>();
-      for (const family of families.results as { id: string; analysis?: boolean }[])
-        if (granted.results.some((g) => g.family === family.id)) family.analysis = true;
+        .bind(sub, ...(trial ? [trial.starts, trial.expires] : []))
+        .all<{ family: string; expires: number }>();
+      for (const family of families.results as { id: string; analysisUntil?: number }[]) {
+        const grant = granted.results.find((g) => g.family === family.id);
+        if (grant && trial) family.analysisUntil = Math.min(trial.expires, grant.expires);
+      }
     } catch {
       /* Missing AI schema must not prevent restoration. */
     }

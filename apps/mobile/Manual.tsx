@@ -8,7 +8,7 @@ import { manualOnly, owner } from "./mode";
 if (owner) startSession();
 export default function Manual() {
   const [initial, first] = useState(owner);
-  const [family, select] = useState<{ id: string; name: string; analysis?: boolean }>();
+  const [family, select] = useState<{ id: string; name: string; analysisUntil?: number }>();
   if (!manualOnly) throw Error("Manual test build required");
   return (
     <SafeAreaProvider>
@@ -16,7 +16,7 @@ export default function Manual() {
         <Ledger
           family={family.id}
           name={family.name}
-          analysis={family.analysis === true}
+          analysisUntil={family.analysisUntil}
           start={false}
           close={() => {
             first(false);

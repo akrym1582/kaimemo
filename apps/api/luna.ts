@@ -1,3 +1,4 @@
+import { trialHold, trialOpen } from "./owner-trial";
 import { inputCeiling } from "./owner-bound";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -80,8 +81,18 @@ export function lunaRoutes(resolve: (env: Api["Bindings"]) => Provider | undefin
     const rate = p.charge ?? charge;
     const hold = rate(max, outputLimit);
     const valid = [sid, device, sub, family];
-    const reserved = await db
-      .prepare(`INSERT OR IGNORE INTO luna_usage(job,actor,family,device,mode,bytes,held,charged,state)
+    const trial = "trialStart" in p ? p.trialStart : undefined;
+    const reserved = trial
+      ? await db
+          .prepare(`INSERT OR IGNORE INTO luna_usage(job,actor,family,device,mode,bytes,held,charged,state)
+ SELECT ?5,?6,?7,?8,?9,?10,?11,?11,'held' FROM owner_trial
+ WHERE ${trialOpen()} AND starts=?12 AND expires=?13 AND ?11=${trialHold}
+ AND ${active} AND ${entitlement(30)}
+ AND EXISTS(SELECT 1 FROM sessions WHERE id=?1 AND expires>unixepoch()+30)`)
+          .bind(...valid, data.job, ...tags, data.mode, bytes, hold, trial, owner)
+          .run()
+      : await db
+          .prepare(`INSERT OR IGNORE INTO luna_usage(job,actor,family,device,mode,bytes,held,charged,state)
  SELECT ?5,?6,?7,?8,?9,?10,?11,?11,'held' FROM luna_policy WHERE id=1 AND expires>unixepoch()+15 AND ${active}
  AND (?12=0 OR (?12>unixepoch()+15 AND NOT EXISTS(SELECT 1 FROM luna_usage WHERE mode=?9)
  AND COALESCE((SELECT sum(held) FROM luna_usage),0)+?11<=50000000))
@@ -91,17 +102,17 @@ export function lunaRoutes(resolve: (env: Api["Bindings"]) => Provider | undefin
  AND bytes_day>=?10+${sum(day, "1", "bytes")}
  AND (?9!='image' OR images_day>(SELECT count(*) FROM luna_usage WHERE mode='image' AND created>=${day}))
  AND (SELECT count(*) FROM luna_usage WHERE created>=unixepoch()-60 AND (actor=?6 OR family=?7 OR device=?8))<12`)
-      .bind(
-        ...valid,
-        data.job,
-        ...tags,
-        data.mode,
-        bytes,
-        hold,
-        probe?.expires ?? 0,
-        ...(owner ? [owner] : []),
-      )
-      .run();
+          .bind(
+            ...valid,
+            data.job,
+            ...tags,
+            data.mode,
+            bytes,
+            hold,
+            probe?.expires ?? 0,
+            ...(owner ? [owner] : []),
+          )
+          .run();
     if (reserved.meta.changes !== 1) throw new HTTPException(409);
     // An ambiguous response, cancellation or crash leaves the full charge. Never resend.
     try {
@@ -115,9 +126,17 @@ export function lunaRoutes(resolve: (env: Api["Bindings"]) => Provider | undefin
       );
       const done = await db
         .prepare(
-          `UPDATE luna_usage SET state='complete',input=?6,output=?7,charged=?8 WHERE job=?5 AND state='held' AND created>unixepoch()-${owner ? 30 : 15} AND ${active} AND EXISTS(SELECT 1 FROM luna_policy WHERE id=1 AND expires>unixepoch()) ${owner ? `AND ?9>unixepoch() AND ${entitlement(0)}` : ""}`,
+          `UPDATE luna_usage SET state='complete',input=?6,output=?7,charged=?8 WHERE job=?5 AND state='held' AND created>unixepoch()-${owner ? 30 : 15} AND ${active} AND EXISTS(SELECT 1 FROM ${trial ? "owner_trial" : "luna_policy"} WHERE id=1 AND expires>unixepoch() ${trial ? "AND stopped=0 AND starts=?10 AND expires=?9" : ""}) ${owner ? `AND ?9>unixepoch() AND ${entitlement(0)}` : ""}`,
         )
-        .bind(...valid, data.job, input, output, rate(input, output), ...(owner ? [owner] : []))
+        .bind(
+          ...valid,
+          data.job,
+          input,
+          output,
+          rate(input, output),
+          ...(owner ? [owner] : []),
+          ...(trial ? [trial] : []),
+        )
         .run();
       if (done.meta.changes !== 1) throw Error("closed");
       return c.json(

@@ -7,6 +7,7 @@ import { generateKeyPair, exportJWK, calculateJwkThumbprint, SignJWT } from "jos
 import { interpret } from "@kaimemo/domain";
 import { type Bindings, digest, issue } from "./identity";
 import release from "./owner";
+import * as trial from "./owner-trial";
 import * as bounds from "./owner-bound";
 import { invoke, submission } from "./luna-provider";
 import { ownerCapability } from "./luna-gateway";
@@ -64,6 +65,34 @@ function azureRecord() {
     purpose: "owner-v1",
   };
 }
+function trialRecord() {
+  return {
+    ...azureRecord(),
+    purpose: "owner-trial-v1",
+    sku: "data-zone-standard",
+    ratesVerified: true,
+    gatewayDayNanoUsd: 50000000,
+    text: 922000,
+    image: 922000,
+  };
+}
+test("trial needs separate consent, a known price ceiling and at most seven days", () => {
+  const r = trialRecord();
+  assert.equal(trial.trialHold, 280286400);
+  assert.equal(trial.remaining, 3057348800);
+  for (const patch of [
+    { purpose: "owner-v1" },
+    { sku: "regional" },
+    { ratesVerified: false },
+    { image: 64000 },
+    { gatewayDayNanoUsd: 350000000 },
+    { expires: r.verifiedAt + 604801 },
+    { inputNanoUsd: 600 },
+    { outputNanoUsd: 901 },
+  ]) {
+    assert.equal(ownerCapability(token, JSON.stringify({ ...r, ...patch })), undefined);
+  }
+});
 function chatResponse() {
   return {
     object: "chat.completion",
@@ -209,7 +238,7 @@ test("owner entry: pre-upgrade pilot token, signed DPoP, D1 grant, text/image, b
     const me = await signed("/v1/me", conf);
     assert.equal(me.status, 200);
     assert.equal(
-      (await me.json<{ families: { analysis?: boolean }[] }>()).families[0].analysis,
+      (await me.json<{ families: { analysisUntil?: number }[] }>()).families[0].analysisUntil,
       undefined,
     );
     const line = { name: "牛乳", quantity: 1, size: 500, unit: "ml" };
@@ -251,6 +280,98 @@ test("owner entry: pre-upgrade pilot token, signed DPoP, D1 grant, text/image, b
       assert.equal((await call(mode)).status, 503);
     }
     assert.equal(await DB.prepare("SELECT count(*) AS n FROM luna_usage").first("n"), 0);
+    // Exercise actual D1 predicates at both midnight boundaries. Freeze
+    // only time-of-day for subsequent concurrent requests (CI runs 24/7).
+    for (const offset of [0, 32400])
+      for (const seconds of [-121, -120, -1, 0, 119, 120]) {
+        const clock = 172800 - offset + seconds;
+        const query = trial.dayGuard.replaceAll("unixepoch()", String(clock));
+        assert.equal(
+          await DB.prepare("SELECT " + query + " AS ok").first("ok"),
+          Number(seconds < -120 || seconds >= 120),
+        );
+      }
+    vi.spyOn(trial, "trialOpen").mockReturnValue(
+      trial
+        .trialOpen()
+        .replaceAll("unixepoch()%", "43200%")
+        .replaceAll("(unixepoch()+32400)%", "(43200+32400)%"),
+    );
+    const rec = trialRecord();
+    const paid = { ...conf, OWNER_LUNA_CONFIG: JSON.stringify(rec) };
+    await DB.exec("INSERT INTO owner_luna VALUES('u','f',unixepoch()+900);");
+    assert.equal((await call("text", undefined, paid)).status, 409);
+    await DB.prepare("INSERT INTO owner_trial VALUES(1,?,?,0)")
+      .bind(rec.verifiedAt, rec.expires)
+      .run();
+    const canSend = async () =>
+      (await (await signed("/v1/me", paid)).json<{ families: { analysisUntil?: number }[] }>())
+        .families[0].analysisUntil === rec.expires;
+    assert.equal(await canSend(), true);
+    let tries = 0;
+    function latch() {
+      let resolve!: () => void;
+      const promise = new Promise<void>((done) => {
+        resolve = done;
+      });
+      return { resolve, promise };
+    }
+    const started = latch(),
+      resume = latch();
+    vi.stubGlobal("fetch", async (_url: string, opts: RequestInit) => {
+      tries++;
+      const body = JSON.parse(String(opts.body));
+      assert.deepEqual(body.prompt_cache_options, { mode: "explicit" });
+      assert.ok(!JSON.stringify(body).includes("prompt_cache_breakpoint"));
+      assert.equal(body.max_completion_tokens, 4096);
+      assert.equal(body.reasoning_effort, "medium");
+      if (tries === 1) {
+        started.resolve();
+        await resume.promise;
+      }
+      if (tries === 3) throw Error("unknown");
+      return Response.json(chatResponse());
+    });
+    const first = crypto.randomUUID();
+    const pending = call("text", first, paid);
+    await Promise.race([
+      started.promise,
+      pending.then(() => {
+        throw Error("No reservation");
+      }),
+    ]);
+    assert.equal((await call("image", undefined, paid)).status, 409);
+    assert.equal(await canSend(), false);
+    assert.equal(
+      await DB.prepare("SELECT charged FROM luna_usage").first("charged"),
+      trial.trialHold,
+    );
+    resume.resolve();
+    assert.equal((await pending).status, 200);
+    assert.equal((await call("text", first, paid)).status, 409);
+    assert.equal((await call("image", undefined, paid)).status, 200);
+    assert.equal(tries, 2);
+    await DB.exec("UPDATE luna_usage SET charged=25000000;");
+    assert.equal((await call("text", undefined, paid)).status, 409);
+    await DB.exec(
+      "UPDATE luna_usage SET created=unixepoch()-86401,charged=1500000000,held=1500000000;",
+    );
+    assert.equal((await call("text", undefined, paid)).status, 409);
+    await DB.exec("UPDATE luna_usage SET charged=1000;");
+    const last = crypto.randomUUID();
+    assert.equal((await call("image", last, paid)).status, 503);
+    assert.equal((await call("image", last, paid)).status, 409);
+    assert.equal((await call("text", undefined, paid)).status, 409);
+    assert.equal(await canSend(), false);
+    assert.equal(tries, 3);
+    assert.equal(
+      await DB.prepare("SELECT charged FROM luna_usage WHERE state='uncertain'").first("charged"),
+      trial.trialHold,
+    );
+    assert.equal((await signed("/v1/families/f/changes", paid)).status, 200);
+    // Isolate the old ordinary policy regression.
+    await DB.exec("DELETE FROM luna_usage;\nDELETE FROM owner_luna;");
+    vi.stubGlobal("fetch", transport);
     vi.spyOn(bounds, "inputCeiling").mockReturnValue(64000);
     assert.equal((await call("text")).status, 409);
     assert.equal(calls, 0);

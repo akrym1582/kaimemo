@@ -172,7 +172,15 @@ export function Photo({
           : "個人情報が残っていたら送信せず、加工してください。"}
       </Text>
       {!!preview &&
-        btn(offline ? "この画像を端末で読み取る" : "この画像で解析", () => accept(preview), true)}
+        btn(
+          offline
+            ? "この画像を端末で読み取る"
+            : allowLocal
+              ? "この画像を送信して AI で解析"
+              : "この画像で解析",
+          () => accept(preview),
+          true,
+        )}
       {allowLocal && !!preview && btn("AI に送らず端末で読み取る", () => accept(preview, true))}
       <Modal visible={editing} onRequestClose={close} animationType="none">
         <View

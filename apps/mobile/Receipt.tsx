@@ -44,7 +44,7 @@ const device = requireNativeModule<{
 type Props = {
   existing?: Row;
   family: string | null;
-  analysis?: boolean;
+  analysisUntil?: number;
   rows: Row[];
   scan?: Scan;
   batch?: Draft[];
@@ -119,7 +119,7 @@ export function Receipt(props: Props) {
 }
 function Reader({
   family,
-  analysis,
+  analysisUntil,
   existing,
   scan,
   manual,
@@ -135,11 +135,19 @@ function Reader({
   back,
   open,
 }: Props & { open?: (id: string) => void }) {
-  const local = offline || (owner && analysis !== true);
+  const [stopped, stop] = useState(false);
+  const local =
+    offline || (owner && (stopped || !analysisUntil || analysisUntil * 1000 <= Date.now() + 30000));
   const explanation =
     owner && local
       ? "AI は利用停止中です。画像と原文は端末だけに保存し、確定した明細を家族に共有します。"
-      : disclosure;
+      : owner && analysisUntil
+        ? "AI 試用（最長7日）・" +
+          new Date(analysisUntil * 1000).toLocaleString("ja-JP") +
+          "まで。" +
+          disclosure +
+          " 結果不明でも料金が発生し、再解析は別料金になる場合があります。"
+        : disclosure;
   const demo = mode === "demo";
   const dark = useColorScheme() === "dark",
     ink = dark ? "#EDF4FF" : "#132848",
@@ -202,6 +210,7 @@ function Reader({
       await run();
     } catch (e) {
       if (e instanceof Denied || e instanceof Reauthenticate) refresh();
+      if (owner && label.includes("AI")) stop(true);
       warn(
         e instanceof Conflict
           ? "同じ処理を続けられません。利用枠や期限を確認してください。"
@@ -280,6 +289,13 @@ function Reader({
   });
   async function analyze(s: Scan, png?: string, onDevice = false) {
     if (Boolean(s.vision) !== Boolean(png) || Date.now() >= s.expires) throw Error("Review again");
+    if (
+      owner &&
+      !local &&
+      !onDevice &&
+      (!analysisUntil || analysisUntil * 1000 <= Date.now() + 30000)
+    )
+      throw Error("Trial expired");
     const body = png
       ? { job: s.job, mode: "image", consent: "image-v1", mime: "image/png", image: png }
       : { job: s.job, mode: "text", consent: "text-v1", text: redact(s.corrected ?? s.raw) };
@@ -515,7 +531,7 @@ function Reader({
           </View>
         ))}
         {button(
-          "この内容で解析",
+          owner && !local ? "この文字を送信して AI で解析" : "この内容で解析",
           () =>
             guard(local ? "端末で変換中…" : "AI で解析中…", async () => {
               consent(undefined);
@@ -813,7 +829,7 @@ function Reader({
             </>
           )}
           {button("手入力で登録", manual)}
-          {owner && local && note(explanation)}
+          {owner && note(local ? explanation : "AI 試用 ・ 最長7日。送信前に確認できます。")}
           {!camera && preferences()}
           {note(
             local
