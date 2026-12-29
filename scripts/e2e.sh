@@ -219,7 +219,7 @@ if [[ $mode == manual ]];then
    adb shell dumpsys meminfo "$(tr -d '[:space:]' < flyer-pid.txt)" | grep -E 'TOTAL PSS|TOTAL RSS|Java Heap:|Native Heap:' > flyer-memory.txt
    grep -q "TOTAL PSS" flyer-memory.txt
    adb shell am force-stop "$app"
-   for shot in dense-original dense-ocr dense-reference deals-home deals-original deals-review deals-basket deals-savings deals-verified deals-added deals-restored;do test -s "$shot.png";done
+   for shot in dense-original dense-ocr dense-reference dense-pack deals-home deals-original deals-review deals-basket deals-savings deals-verified deals-added deals-restored;do test -s "$shot.png";done
    node "$project/scripts/ledger-peer.mjs" deals >> ledger.txt
    test -s upgraded.png && test -s intake.png || exit 1
  fi

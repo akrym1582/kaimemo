@@ -56,6 +56,7 @@ export function printedMoney(value: string) {
     ? s.replaceAll(",", "")
     : undefined;
 }
+const packLabel = /^(?:\d+(?:g|ml)×)?\d+(?:食|本|個)(?:入り?|パック)$|^\d*パック$/i;
 export function hints(raw: string, ys: string, columns?: string) {
   const lines = raw
     .normalize("NFKC")
@@ -105,11 +106,24 @@ export function hints(raw: string, ys: string, columns?: string) {
     const sizeMatch = /(\d{1,5})(kg|g|ml|l|個)$/i.exec(prefix);
     const spec = sizeMatch && !/[\d.,]$/.test(prefix.slice(0, sizeMatch.index)) ? sizeMatch : null;
     const label = multi || bulk || spec;
-    const name = label
+    const candidate = label
       ? prefix.slice(0, label.index) || (match[1] ? prior : lines[previous[1]])
       : pack
         ? lines[previous[1]]
         : prefix;
+    // A pack size above a set price describes one item, not the set or its name.
+    const wrapped = multi?.index === 0 && candidate && packLabel.test(candidate) ? candidate : "";
+    const packIndex = match[1] ? 0 : 1;
+    const title = previous[packIndex + 1];
+    const name = wrapped
+      ? boxes &&
+        title !== undefined &&
+        heights[title] < heights[previous[packIndex]] &&
+        near(previous[packIndex], title)
+        ? lines[title]
+        : ""
+      : candidate;
+    const pieces = /^([1-9]\d{0,3})個入り?$/.exec(wrapped);
     const u = spec?.[2].toLowerCase();
     const dateLabel = previous
       .map((j) => lines[j])
@@ -136,16 +150,22 @@ export function hints(raw: string, ys: string, columns?: string) {
       ...blank,
       shop,
       name:
-        name && name !== shop && !/円|限定|以上|クーポン|^[\d.,]+(?:kg|g|ml|l|個)$/i.test(name)
+        name &&
+        name !== shop &&
+        !packLabel.test(name) &&
+        !/円|限定|以上|クーポン|あたり|当たり|点で$|^[\d.,]+(?:kg|g|ml|l|個)$/i.test(name)
           ? name.slice(0, 50)
           : "",
-      size: bulk
-        ? 100
-        : spec && Number(spec[1]) <= (u === "kg" || u === "l" ? 999 : 99999)
-          ? Number(spec[1]) * (u === "kg" || u === "l" ? 1000 : 1)
-          : 0,
-      unit:
-        bulk || u === "g" || u === "kg"
+      size: pieces
+        ? Number(pieces[1])
+        : bulk
+          ? 100
+          : spec && Number(spec[1]) <= (u === "kg" || u === "l" ? 999 : 99999)
+            ? Number(spec[1]) * (u === "kg" || u === "l" ? 1000 : 1)
+            : 0,
+      unit: pieces
+        ? "個"
+        : bulk || u === "g" || u === "kg"
           ? "g"
           : u === "l" || u === "ml"
             ? "ml"
@@ -153,7 +173,12 @@ export function hints(raw: string, ys: string, columns?: string) {
               ? "個"
               : "?",
       count: multi ? Number(multi[1]) : 1,
-      terms: multi || bulk || pack ? "要確認 ・ " + prefix.slice(-45) : "",
+      terms:
+        multi || bulk || pack
+          ? "要確認 ・ " +
+            (wrapped ? wrapped.slice(-40) + " ・ " : "") +
+            (wrapped ? prefix + money + "円" : prefix).slice(-45)
+          : "",
       dateLabel,
       coupon: coupon || undefined,
       printedGross,

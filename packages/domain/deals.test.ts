@@ -240,3 +240,27 @@ test("recover adjacent heading and product across short gaps but never certify a
   assert.equal(c.coupon, true);
   assert.equal(valid({ ...item, coupon: c.coupon, terms: "条件なし" }), false);
 });
+test("interleaved ML Kit rows keep the pack, set and coupon in their own column", () => {
+  // Observed reading order; approximate bounds from the synthetic 800×1100 page.
+  const raw =
+    "金曜限定\n木曜限定\n星のパン\n赤い果実\n100gあたり\n5個入り\n税抜185円\n2点で350円\nクーポン\n会員限定\n2パックまで\n1500円以上";
+  const y = "53,53,60,60,66,66,73,73,80,80,87,87";
+  const x =
+    "514:695,38:221,514:695,38:221,38:256,514:673,38:261,514:755,514:695,38:221,38:299,514:780";
+  const [fruit, bread] = hints(raw, y, x);
+  assert.deepEqual(
+    [fruit.name, fruit.size, fruit.unit, fruit.coupon],
+    ["赤い果実", 100, "g", undefined],
+  );
+  assert.deepEqual(
+    [bread.name, bread.dateLabel, bread.size, bread.unit, bread.count, bread.yen, bread.coupon],
+    ["星のパン", "金曜限定", 5, "個", 2, 350, true],
+  );
+  assert.equal(bread.terms, "要確認 ・ 5個入り ・ 2点で350円");
+  assert.equal(valid({ ...item, coupon: bread.coupon, terms: "条件なし" }), false);
+  assert.equal(
+    hints(raw, y, x.replace("514:695,38:221,38:256", "38:221,38:221,38:256"))[1].name,
+    "",
+  );
+  assert.equal(hints("5個入り\n2点で350円", "")[0].name, "");
+});

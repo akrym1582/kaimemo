@@ -14,6 +14,9 @@ appId: jp.kaimemo.manual
 - takeScreenshot: dense-original
 - scrollUntilVisible:
     element: "訂正 1 白桃ゼリー"
+- scrollUntilVisible:
+    element: "訂正 3 星のパン"
+- assertVisible: "訂正 2 赤い果実"
 - takeScreenshot: dense-ocr
 - scrollUntilVisible:
     direction: UP
@@ -24,3 +27,10 @@ appId: jp.kaimemo.manual
     timeout: 50000
 - assertNotVisible: 予想節約額 24円
 - takeScreenshot: dense-reference
+- scrollUntilVisible:
+    element: ".*星のパン.*350円.*"
+- scrollUntilVisible:
+    element: ".*5個 × 2点.*要確認.*5個入り.*2点で.*"
+- assertVisible: "クーポンの可能性 ・ 比較対象外"
+- assertNotVisible: "同じ商品で購入条件を満たす"
+- takeScreenshot: dense-pack
