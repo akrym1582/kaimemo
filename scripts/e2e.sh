@@ -213,13 +213,21 @@ if [[ $mode == manual ]];then
    adb shell pkill -INT screenrecord || true
    sleep 2
    adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
+   # Start after the offline tests. Keep only status codes, never paths, IDs or payloads.
+   offset=$(wc -l < "$state/worker.log")
+   adb logcat -c
    run_flow owner-dense
+   tail -n "+$((offset+1))" "$state/worker.log" | grep -Eo 'GET /v1/families/[0-9a-f-]+/changes [0-9]{3}' | awk '{print "changes", $3}' > dense-sync.txt
+   failures=$(adb logcat -d -s ReactNativeJS:E | grep -c LedgerPollFailed || true)
+   echo "poll failures $failures" >> dense-sync.txt
+   # Initial sync, at least one periodic poll and a cold restart.
+   [[ $failures == 0 ]] && (( $(grep -cx 'changes 200' dense-sync.txt) >= 3 )) || exit 1
    # Keep the foreground app alive until after collecting its memory snapshot.
    adb shell pidof -s "$app" > flyer-pid.txt
    adb shell dumpsys meminfo "$(tr -d '[:space:]' < flyer-pid.txt)" | grep -E 'TOTAL PSS|TOTAL RSS|Java Heap:|Native Heap:' > flyer-memory.txt
    grep -q "TOTAL PSS" flyer-memory.txt
    adb shell am force-stop "$app"
-   for shot in dense-original dense-ocr dense-reference dense-pack deals-home deals-original deals-review deals-basket deals-savings deals-verified deals-added deals-restored;do test -s "$shot.png";done
+   for shot in dense-original dense-ocr dense-reference dense-pack dense-reopened deals-home deals-original deals-review deals-basket deals-savings deals-verified deals-added deals-restored;do test -s "$shot.png";done
    node "$project/scripts/ledger-peer.mjs" deals >> ledger.txt
    test -s upgraded.png && test -s intake.png || exit 1
  fi

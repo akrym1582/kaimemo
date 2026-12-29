@@ -17,6 +17,7 @@ appId: jp.kaimemo.manual
 - scrollUntilVisible:
     element: "訂正 3 星のパン"
 - assertVisible: "訂正 2 赤い果実"
+- assertNotVisible: "更新できません.*"
 - takeScreenshot: dense-ocr
 - scrollUntilVisible:
     direction: UP
@@ -34,3 +35,24 @@ appId: jp.kaimemo.manual
 - assertVisible: "クーポンの可能性 ・ 比較対象外"
 - assertNotVisible: "同じ商品で購入条件を満たす"
 - takeScreenshot: dense-pack
+
+# Cold reopen without invoking the renderer or OCR again.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 30000
+- assertVisible: "2,000 円"
+- tapOn: 特売
+- scrollUntilVisible:
+    element: 2ページの原稿を確認
+- scrollUntilVisible:
+    element: 買い物リストに追加済み
+    timeout: 45000
+- scrollUntilVisible:
+    element: ".*掲載税込 192[.]24円 ・ 参考.*"
+    timeout: 50000
+- scrollUntilVisible:
+    element: ".*5個 × 2点.*要確認.*5個入り.*2点で.*"
+- assertVisible: "クーポンの可能性 ・ 比較対象外"
+- takeScreenshot: dense-reopened

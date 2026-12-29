@@ -21,6 +21,9 @@ module.exports = function fixedNetwork(config, { origin }) {
     ${provider}.setOkHttpClientFactory {
       ${provider}.createClientBuilder()
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)${bounds}
+        // Retire idle sockets before the 15 s ledger poll races a server idle close.
+        // This never interrupts an active call or retries an ambiguous operation.
+        .connectionPool(okhttp3.ConnectionPool(5, 10L, java.util.concurrent.TimeUnit.SECONDS))
         .addInterceptor { chain ->
           val url = chain.request().url
           if (!(url.isHttps && url.host == "${host}" && ${ports} && url.username.isEmpty() && url.password.isEmpty())) {

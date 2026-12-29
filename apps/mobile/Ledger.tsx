@@ -88,7 +88,13 @@ export function Ledger({ family, name, start, close, flyerUntil, analysisUntil }
   const { error, mutate, isValidating } = useSWR(
     ["ledger", family, instance],
     async () => {
-      await worker.submit(true);
+      try {
+        await worker.submit(true);
+      } catch (failure) {
+        // Fixed marker only in the synthetic update test. Never record the payload or exception.
+        if (owner && mode === "manual") console.error("LedgerPollFailed");
+        throw failure;
+      }
       return true;
     },
     {
