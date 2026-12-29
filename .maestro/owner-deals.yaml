@@ -72,6 +72,7 @@ appId: jp.kaimemo.manual
 - assertVisible:
     id: 1点の容量・個数
     text: "^1000$"
+- takeScreenshot: deals-keyboard
 - hideKeyboard
 - scrollUntilVisible:
     element: "^(✓ )?ml$"

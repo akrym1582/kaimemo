@@ -132,6 +132,20 @@ export function Ledger({ family, name, start, close, flyerUntil, analysisUntil }
     };
   }, [worker, mutate]);
   useEffect(() => {
+    if (tab !== "特売") return;
+    // Android can leave a newly focused offer input behind the numeric keyboard.
+    // Measure after the IME resize and leave room for the tabs and field label.
+    const ime = Keyboard.addListener("keyboardDidShow", () => {
+      const list = scroll.current;
+      requestAnimationFrame(() => {
+        const input = TextInput.State.currentlyFocusedInput();
+        if (list && list === scroll.current && input)
+          list.getScrollResponder().scrollResponderScrollNativeHandleToKeyboard(input, 148, true);
+      });
+    });
+    return () => ime.remove();
+  }, [tab]);
+  useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (!lock.current) {
         // A late Android back event during IME teardown must not discard a draft.
