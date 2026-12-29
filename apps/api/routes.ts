@@ -105,9 +105,16 @@ routes.get("/v1/me", async (c) => {
         )
         .bind(sub, ...(trial ? [trial.starts, trial.expires] : []))
         .all<{ family: string; expires: number }>();
-      for (const family of families.results as { id: string; analysisUntil?: number }[]) {
+      for (const family of families.results as {
+        id: string;
+        flyerUntil?: number;
+        analysisUntil?: number;
+      }[]) {
         const grant = granted.results.find((g) => g.family === family.id);
-        if (grant && trial) family.analysisUntil = Math.min(trial.expires, grant.expires);
+        if (grant && trial) {
+          family.analysisUntil = Math.min(trial.expires, grant.expires);
+          if (c.env[ownerRelease]?.flyers) family.flyerUntil = family.analysisUntil;
+        }
       }
     } catch {
       /* Missing AI schema must not prevent restoration. */

@@ -53,7 +53,7 @@ if [[ $EXPO_PUBLIC_MODE == owner ]];then
  "$aapt" dump permissions "$apk" > "$dir/permissions.txt"
  "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$dir/manifest.txt"
  unzip -Z1 "$apk" > "$dir/files.txt"
- grep -Fq "package: name='jp.kaimemo.preview' versionCode='4' versionName='0.4.0'" "$dir/badging.txt"
+ grep -Fq "package: name='jp.kaimemo.preview' versionCode='5' versionName='0.5.0'" "$dir/badging.txt"
  grep -Fxq "native-code: 'arm64-v8a'" "$dir/badging.txt"
  grep -Fq "name='android.permission.CAMERA'" "$dir/permissions.txt"
  grep -Fq "name='android.permission.INTERNET'" "$dir/permissions.txt"

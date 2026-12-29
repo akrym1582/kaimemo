@@ -1,6 +1,14 @@
 import type { Book } from "./outbox.ts";
 import type { Flyer } from "../../packages/contracts/index.ts";
 export type FlyerEdit =
+  | {
+      type: "listings";
+      id: string;
+      index: number;
+      revision: number;
+      entries: import("../../packages/contracts/index.ts").Listing[];
+      sent?: true;
+    }
   | { type: "import"; doc: Flyer; data: string }
   | { type: "remove"; id: string }
   | { type: "page"; id: string; index: number; page: Flyer["pages"][number] };
@@ -20,6 +28,25 @@ export function editFlyer(book: Book, edit: FlyerEdit) {
     return;
   }
   const page = doc.pages[edit.index];
+  if (edit.type === "listings") {
+    if (
+      !page ||
+      doc.expires <= Date.now() ||
+      (page.revision ?? 0) !== edit.revision ||
+      (page.sent && edit.sent) ||
+      edit.entries.length > 20
+    )
+      throw Error("Changed");
+    book.flyer = {
+      ...doc,
+      pages: doc.pages.map((p, i) =>
+        i === edit.index
+          ? { ...p, revision: edit.revision + 1, listings: edit.entries, sent: edit.sent || p.sent }
+          : p,
+      ),
+    };
+    return;
+  }
   if (
     !page ||
     page.job !== edit.page.job ||

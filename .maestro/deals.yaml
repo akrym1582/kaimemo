@@ -1,0 +1,32 @@
+appId: jp.kaimemo.e2e
+---
+- launchApp
+- tapOn: 家族を選ぶ・再接続
+- tapOn: わが家を開く
+- tapOn: 家族の家計簿を開く
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 30000
+- tapOn: 特売
+- tapOn: 家族版で比較
+- tapOn: 1ページを端末で読む
+- extendedWaitUntil:
+    visible: 一覧に戻る
+    timeout: 40000
+- scrollUntilVisible:
+    element: 画像を加工して AI に相談
+- tapOn: 画像を加工して AI に相談
+- scrollUntilVisible:
+    element: この画像を送信して AI で解析
+- takeScreenshot: deal-consent
+- tapOn: この画像を送信して AI で解析
+- extendedWaitUntil:
+    visible: 1ページの原稿を確認
+    timeout: 45000
+- scrollUntilVisible:
+    element: ".*中央値 39.5円.*"
+- takeScreenshot: deal-history
+- scrollUntilVisible:
+    element: 買い物リストに追加済み
+- assertVisible: 買い物リストに追加済み
+- stopApp

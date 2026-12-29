@@ -17,6 +17,7 @@ module.exports = function fixedNetwork(config, { origin }) {
     main.contents = main.contents.replace(
       anchor,
       `${anchor}
+    if(android.os.Build.VERSION.SDK_INT>=30 && android.os.Process.isIsolated()) return
     ${provider}.setOkHttpClientFactory {
       ${provider}.createClientBuilder()
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)${bounds}

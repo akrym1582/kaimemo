@@ -26,4 +26,4 @@ function installedMode() {
 export const mode = installedMode();
 export const standalone = mode === "regular" || mode === "local";
 export const manualOnly = standalone || mode === "manual" || mode === "preview";
-export const owner = (mode === "preview" || mode === "manual") && nativeBuildVersion === "4";
+export const owner = (mode === "preview" || mode === "manual") && nativeBuildVersion === "5";

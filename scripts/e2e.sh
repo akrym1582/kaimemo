@@ -186,10 +186,15 @@ if [[ $mode == manual ]];then
    adb shell dumpsys package "$app" | grep 'versionCode=2 ' > update.txt
    before=$(adb shell "sha256sum /data/data/$app/files/SQLite/*.db")
    adb install -r "$UPGRADE_APK"
-   adb shell dumpsys package "$app" | grep 'versionCode=4 ' >> update.txt
+   adb shell dumpsys package "$app" | grep 'versionCode=5 ' >> update.txt
    test -n "$before" && test "$before" = "$(adb shell "sha256sum /data/data/$app/files/SQLite/*.db")" || exit 1
    echo 'Encrypted DB unchanged before first launch' >> update.txt
    run_flow owner-update
+   adb push "$project/fixtures/Flyer.pdf" /sdcard/Download/Flyer.pdf
+   adb shell touch /sdcard/Download/Flyer.pdf
+   adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/Flyer.pdf
+   run_flow owner-deals
+   node "$project/scripts/ledger-peer.mjs" deals >> ledger.txt
    test -s upgraded.png && test -s intake.png || exit 1
  fi
  node "$project/scripts/revoke.mjs"
@@ -340,6 +345,8 @@ if [[ $mode == e2e ]]; then
  NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" vision >> ledger.txt
  grep -Eo 'POST /v1/families/[0-9a-f-]+/luna [0-9]{3} [^)]*\)' "$state/worker.log" | sed -E 's@families/[^/]+/@families/:id/@' > luna-status.txt
  test "$(grep -c '/luna 200 ' luna-status.txt)" = 6
+ run_flow deals
+ test "$(grep -cE "POST /v1/families/[0-9a-f-]+/luna 200 " "$state/worker.log")" = 7
  # The emulator was booted with adb root. Inspect only the synthetic DB header.
  adb exec-out "head -c 16 /data/data/$app/files/SQLite/*.db" | node -e '
  const bytes=require("node:fs").readFileSync(0)

@@ -1,0 +1,69 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { blank, evaluate, hints, valid } from "./deals.ts";
+import { type Row, type Listing } from "../contracts/index.ts";
+const now = "2026-12-29T12:00";
+const item: Listing = {
+  ...blank,
+  shop: "青空店",
+  name: "ヨーグルト",
+  size: 400,
+  unit: "g",
+  yen: 140,
+  verified: true,
+  weekday: "火",
+  start: "2026-12-29T09:00",
+  end: "2026-12-29T20:00",
+  tax: "税込",
+  terms: "会員限定",
+};
+const rows: Row[] = [200, 158, 120].map((yen, i) => ({
+  id: String(i),
+  version: 1,
+  value: {
+    kind: "purchase",
+    date: "2026-12-01",
+    status: "confirmed",
+    shop: "店",
+    lines: [{ name: " ﾖｰｸﾞﾙﾄ ", size: 400, quantity: 1, unit: "g", yen }],
+  },
+}));
+test("confirmed conditions and 90-day median, no false bargain", () => {
+  const check = (patch: Partial<Listing>, q = 1) =>
+    evaluate({ ...item, ...patch }, rows, now, now, q, true);
+  assert.equal(check({}).difference, 18);
+  assert.equal(check({}).median, 39.5);
+  assert.equal(check({}).min, 30);
+  assert.equal(check({ size: 350, yen: 148 }).price?.toFixed(1), "42.3");
+  assert.equal(evaluate(item, rows, now).difference, null);
+  for (const patch of [
+    { unit: "ml" },
+    { weekday: "水" },
+    { tax: "税別" },
+    { name: "ヨーグルトB" },
+    { size: 350 },
+    { verified: false },
+    { terms: "" },
+    { count: 2 },
+    { end: "2026-12-29T11:59" },
+    { start: "2026-12-29T12:01" },
+  ] as Partial<Listing>[])
+    assert.equal(check(patch).difference, null);
+  assert.equal(check({ count: 2, yen: 250 }, 2).difference, 66);
+  assert.equal(valid({ ...item, start: "2026-02-30T10:00" }), false);
+  assert.equal(evaluate(item, [rows[0], rows[0], rows[0]], now, now, 1, true).frequency, 1);
+  assert.equal(evaluate(item, rows, "2027-03-01T00:00").frequency, 0);
+});
+test("several printed prices, size and tax stay unverified", () => {
+  const list = hints(
+    "青空店\n牛乳１L税込２１０円\n豆腐\n３００g\n税別１２８円\n1000円以上",
+    "0,15,20,25,45",
+  );
+  assert.deepEqual(
+    list.map((o) => [o.name, o.size, o.unit, o.yen, o.tax, o.verified, o.position]),
+    [
+      ["牛乳", 1000, "ml", 210, "税込", false, 15],
+      ["豆腐", 300, "g", 128, "税別", false, 45],
+    ],
+  );
+});

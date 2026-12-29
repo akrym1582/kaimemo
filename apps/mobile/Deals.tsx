@@ -1,0 +1,588 @@
+import { flyerResult, savedClipping, type Listing } from "@kaimemo/contracts";
+import { japanTime } from "@kaimemo/domain";
+import { blank, evaluate, hints, key, valid } from "../../packages/domain/deals";
+import { useState, useRef, useEffect } from "react";
+import {
+  Alert,
+  Image,
+  Text,
+  TextInput,
+  Pressable,
+  View,
+  useColorScheme,
+  AppState,
+} from "react-native";
+import { requireNativeModule } from "expo";
+import { digestStringAsync, CryptoDigestAlgorithm, randomUUID } from "expo-crypto";
+import { Photo } from "./Photo";
+import { decimal } from "./number";
+import { api, Denied, Reauthenticate } from "./session";
+import type { Offers as Legacy } from "./Offers";
+type Pixels = { image: string; raw: string; positions: string };
+const device = requireNativeModule<{
+  pickReceipt(flyer: boolean): Promise<string | null>;
+  flyerSource(uri: string, version: number): Promise<{ data: string; pdf: boolean; pages: number }>;
+  flyerPage(data: string, pdf: boolean, index: number): Promise<Pixels>;
+  readPrepared(png: string): Promise<string>;
+}>("KaimemoDevice");
+type Props = Parameters<typeof Legacy>[0];
+type Form = Omit<Listing, "size" | "count" | "yen"> & { size: string; count: string; yen: string };
+const form = (o: Listing): Form => ({
+  ...o,
+  size: String(o.size || ""),
+  count: String(o.count || ""),
+  yen: String(o.yen || ""),
+});
+const date = (s: string) => s.normalize("NFKC").trim().replaceAll("/", "-").replace(" ", "T");
+const same = (a: Listing, b: Listing) =>
+  key(a.name) === key(b.name) &&
+  key(a.shop) === key(b.shop) &&
+  key(a.maker) === key(b.maker) &&
+  a.size === b.size &&
+  a.unit === b.unit &&
+  a.count === b.count &&
+  a.yen === b.yen &&
+  a.start === b.start &&
+  a.end === b.end &&
+  a.terms === b.terms &&
+  a.weekday === b.weekday &&
+  a.tax === b.tax;
+export function Offers({
+  doc,
+  source,
+  rows,
+  family,
+  add,
+  top,
+  persist,
+  refresh,
+  flyerUntil,
+}: Props) {
+  const dark = useColorScheme() === "dark",
+    color = dark ? "#EEF5FF" : "#132848",
+    blue = dark ? "#B6D5FF" : "#1957BF";
+  const card = {
+    backgroundColor: dark ? "#172C4B" : "white",
+    gap: 10,
+    padding: 14,
+    borderRadius: 16,
+  };
+  const [busy, setBusy] = useState(""),
+    lock = useRef(false),
+    alive = useRef(true);
+  const [now, tick] = useState(() => japanTime()),
+    [target, plan] = useState(""),
+    [shop, filter] = useState("");
+  const [index, page] = useState(0),
+    [entry, choose] = useState(-1),
+    [draft, edit] = useState<Form>(),
+    [pixels, preview] = useState<Pixels>(),
+    [vision, ask] = useState(false);
+  const [check, confirm] = useState(""),
+    [single, one] = useState("");
+  const current = doc?.pages[index],
+    entries = current?.listings ?? [];
+  const until = flyerUntil ?? 0;
+  const enabled = until * 1000 > Date.now() + 35000;
+  const manual = source === "manual";
+  useEffect(() => {
+    alive.current = true;
+    const update = () => tick(japanTime());
+    const sub = AppState.addEventListener("change", update);
+    const timer = setInterval(update, 15000);
+    return () => {
+      alive.current = false;
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, []);
+  function back() {
+    edit(undefined);
+    preview(undefined);
+    ask(false);
+    confirm("");
+    one("");
+    top();
+  }
+  function run(label: string, fn: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(label);
+    void fn()
+      .catch((e) => {
+        if (e instanceof Denied || e instanceof Reauthenticate) refresh();
+        if (alive.current)
+          Alert.alert(
+            "処理できません",
+            label === "AI で解析中"
+              ? "期限・利用枠・接続を確認してください。結果不明でも料金が発生する場合があります。自動再送しません。端末で編集できます。"
+              : "形式・読み取り権限・空き容量をご確認ください。手入力もできます。",
+          );
+      })
+      .finally(() => {
+        lock.current = false;
+        if (alive.current) setBusy("");
+      });
+  }
+  function text(s: string, bold = false) {
+    return (
+      <Text
+        selectable
+        style={{ color, fontSize: bold ? 19 : 16, fontWeight: bold ? "bold" : "normal" }}
+      >
+        {s}
+      </Text>
+    );
+  }
+  function btn(s: string, fn: () => void, primary = false, id?: string) {
+    return (
+      <Pressable
+        key={s}
+        testID={id}
+        accessibilityRole="button"
+        disabled={!!busy}
+        onPress={fn}
+        style={{
+          backgroundColor: primary ? "#1957BF" : dark ? "#263F64" : "#E1EEFF",
+          borderRadius: 12,
+          minHeight: 48,
+          justifyContent: "center",
+          padding: 12,
+        }}
+      >
+        <Text
+          style={{
+            color: primary ? "white" : blue,
+            fontWeight: "bold",
+            textAlign: "center",
+            fontSize: 16,
+          }}
+        >
+          {s}
+        </Text>
+      </Pressable>
+    );
+  }
+  function field(label: string, value: string, change: (s: string) => void, numeric = false) {
+    return (
+      <View key={label} style={{ gap: 4 }}>
+        {text(label)}
+        <TextInput
+          accessibilityLabel={label}
+          testID={label}
+          keyboardType={numeric ? "numeric" : "default"}
+          style={{
+            color,
+            fontSize: 17,
+            borderColor: blue,
+            borderWidth: 1,
+            borderRadius: 9,
+            padding: 10,
+            minHeight: 50,
+          }}
+          value={value}
+          onChangeText={change}
+        />
+      </View>
+    );
+  }
+  async function create(local: boolean) {
+    const uri = local ? null : await device.pickReceipt(true);
+    if (!local && !uri) return;
+    const file = uri ? await device.flyerSource(uri, 0) : { data: "manual", pdf: false, pages: 1 };
+    const hash = await digestStringAsync(CryptoDigestAlgorithm.SHA256, file.data);
+    if (!alive.current) return;
+    await persist({
+      type: "import",
+      data: file.data,
+      doc: {
+        id: randomUUID(),
+        hash,
+        pdf: file.pdf,
+        expires: Date.now() + 86400000,
+        pages: Array.from({ length: file.pages }, () => ({ state: "pending", job: randomUUID() })),
+      },
+    });
+    page(0);
+    back();
+    if (local) {
+      choose(-1);
+      edit(form(blank));
+    }
+  }
+  if (busy) return text(busy, true);
+  if (!doc || !source || !current)
+    return (
+      <View style={card}>
+        {text("いつもの買い物と比べる", true)}
+        {text("家族の直近90日の購入履歴をこの端末で照合します。")}
+        {btn("画像・PDF を選ぶ", () => run("チラシを開いています", () => create(false)), true)}
+        {btn("特売を手入力", () => run("準備中", () => create(true)))}
+        {text(
+          "JPEG・PNG・PDF（Android 11 以上、5ページまで）。4 MB以内。原稿と候補はこの端末だけに最長24時間保存。",
+        )}
+      </View>
+    );
+  if (Date.now() >= doc.expires) return text("保存期限が過ぎました。家計簿を更新してください。");
+  function store(list: Listing[], sent?: true, revision = current?.revision ?? 0) {
+    return persist({ type: "listings", id: doc!.id, index, revision, entries: list, sent });
+  }
+  function save(verified: boolean) {
+    if (!draft) return;
+    const parsed = savedClipping.safeParse({
+      ...draft,
+      name: draft.name.trim(),
+      shop: draft.shop.trim(),
+      terms: draft.terms.trim(),
+      size: decimal(draft.size || "0"),
+      count: decimal(draft.count || "0"),
+      yen: decimal(draft.yen || "0"),
+      start: date(draft.start),
+      end: date(draft.end),
+      verified,
+    });
+    if (!parsed.success || !parsed.data.name || (verified && !valid(parsed.data)))
+      return Alert.alert(
+        "入力を確認",
+        "店名、商品名、税込の合計価格、容量と単位、点数（1〜99）、開始・終了日時、曜日、条件を確認してください。金額は整数で入力します。",
+      );
+    const o = parsed.data;
+    if (
+      doc!.pages.some((p, i) =>
+        p.listings?.some((v, j) => (index !== i || entry !== j) && same(v, o)),
+      )
+    )
+      return Alert.alert("同じ特売があります");
+    const list = [...entries];
+    list[entry < 0 ? list.length : entry] = o;
+    run("保存中", async () => {
+      await store(list);
+      back();
+    });
+  }
+  if (draft) {
+    const editField = (label: string, k: keyof Form, numeric = false) =>
+      field(label, String(draft[k]), (s) => edit({ ...draft, [k]: s }), numeric);
+    function options<K extends "tax" | "unit" | "weekday">(k: K, values: Form[K][]) {
+      return (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+          {values.map((v) =>
+            btn(
+              (draft?.[k] === v ? "✓ " : "") + v,
+              () => draft && edit({ ...draft, [k]: v }),
+              draft?.[k] === v,
+            ),
+          )}
+        </View>
+      );
+    }
+    return (
+      <View style={card}>
+        {text("掲載内容の確認", true)}
+        {btn("一覧に戻る", back)}
+        {pixels && (
+          <>
+            <Image
+              resizeMode="contain"
+              style={{ height: 300 }}
+              source={{ uri: "data:image/jpeg;base64," + pixels.image }}
+              accessibilityLabel="原稿"
+            />
+            {text(pixels.raw)}
+          </>
+        )}
+        {editField("商品名", "name")}
+        {editField("店舗", "shop")}
+        {editField("メーカー", "maker")}
+        {editField("1点の容量・個数", "size", true)}
+        {options("unit", ["g", "ml", "個", "?"])}
+        {editField("セット点数（単品は1）", "count", true)}
+        {editField("セット全体の価格（円）", "yen", true)}
+        {options("tax", ["税込", "税別", "?"])}
+        {text("日本時間　例 2027-01-02 09:00")}
+        {editField("開始", "start")}
+        {editField("終了", "end")}
+        {text("対象曜日")}
+        {options("weekday", ["毎日", "月", "火", "水", "木", "金", "土", "日", "?"])}
+        {editField("会員・数量制限・併買などの条件", "terms")}
+        {btn("条件なしと確認", () => edit({ ...draft, terms: "条件なし" }))}
+        {btn("原稿と照合して保存", () => save(true), true)}
+        {btn("要確認で保存", () => save(false))}
+        {entry >= 0 &&
+          btn("この商品を外す", () =>
+            run("削除中", async () => {
+              await store(entries.filter((_, j) => entry !== j));
+              back();
+            }),
+          )}
+      </View>
+    );
+  }
+  if (pixels) {
+    const image = pixels.image;
+    return (
+      <View style={card}>
+        {btn("一覧に戻る", back)}
+        {vision ? (
+          <>
+            {text(
+              "このページだけを Cloudflare AI Gateway 経由で Azure GPT-6 Luna に送ります。一時保持と費用の可能性があります。個人情報は黒塗りしてください。購入履歴は送りません。",
+            )}
+            <Photo
+              busy={!!busy}
+              original={image}
+              offline={false}
+              allowLocal
+              accept={(png, local) =>
+                run(local ? "端末で読取中" : "AI で解析中", async () => {
+                  if (local) {
+                    const raw = await device.readPrepared(png);
+                    await store([...entries, ...hints(raw, "")].slice(0, 20));
+                    back();
+                    return;
+                  }
+                  if (!enabled || current.sent || !current.job) throw Error();
+                  const revision = current.revision ?? 0;
+                  await store(entries, true);
+                  if (!alive.current || Date.now() + 35000 >= Math.min(doc.expires, until * 1000))
+                    return;
+                  const result = await api("/families/" + family + "/luna", "POST", {
+                    job: current.job,
+                    mode: "image",
+                    mime: "image/png",
+                    image: png,
+                    consent: "flyer-image-v1",
+                  });
+                  if (result.job !== current.job || !alive.current) throw Error();
+                  const list = [...entries];
+                  for (const v of flyerResult.parse(result.candidate).products) {
+                    const o = { ...v, verified: false };
+                    if (list.length < 20 && !list.some((a) => same(a, o))) list.push(o);
+                  }
+                  await store(list, undefined, revision + 1);
+                  back();
+                })
+              }
+            />
+          </>
+        ) : (
+          <>
+            <Image
+              source={{ uri: "data:image/jpeg;base64," + image }}
+              style={{ height: 410 }}
+              resizeMode="contain"
+              accessibilityLabel="元ページ"
+            />
+            {text(pixels.raw || "読み取りなし")}
+            {enabled &&
+              !current.sent &&
+              entries.length < 20 &&
+              btn("画像を加工して AI に相談", () => {
+                ask(true);
+                top();
+              })}
+            {current.sent && text("AI 送信手続き済み。結果不明でも再送しません。")}
+            {entries.map((o, i) =>
+              btn("訂正 " + (i + 1) + " " + o.name, () => {
+                choose(i);
+                edit(form(o));
+                top();
+              }),
+            )}
+            {entries.length < 20 &&
+              btn("このページに商品を追加", () => {
+                choose(-1);
+                edit(form(blank));
+                top();
+              })}
+          </>
+        )}
+      </View>
+    );
+  }
+  const listings = doc.pages
+    .flatMap((p, i) =>
+      (p.listings ?? []).map((o, j) => {
+        const id = i + "-" + j,
+          q = single === id ? 1 : o.count;
+        return { i, j, id, o, q, ...evaluate(o, rows, now, date(target) || now, q, check === id) };
+      }),
+    )
+    .filter((v) => key(v.o.shop).includes(key(shop)))
+    .sort((a, b) => b.priority - a.priority || a.o.end.localeCompare(b.o.end));
+  function read(i: number) {
+    page(i);
+    run("端末でページを読み取り中", async () => {
+      const pic = await device.flyerPage(source!, doc!.pdf, i);
+      if (!alive.current) return;
+      if (!doc!.pages[i].listings)
+        await persist({
+          type: "listings",
+          id: doc!.id,
+          index: i,
+          revision: 0,
+          entries: hints(pic.raw, pic.positions),
+        });
+      preview(pic);
+      top();
+    });
+  }
+  return (
+    <>
+      <View style={card}>
+        {text("チラシ ・ " + doc.pages.length + "ページ", true)}
+        {text("原稿と候補は端末に最長24時間。要確認の候補は原稿と照合してください。")}
+        {doc.pages.map((p, i) => (
+          <View key={p.job} style={{ gap: 6 }}>
+            {!manual &&
+              btn(
+                i + 1 + "ページ" + (p.listings ? "の原稿を確認" : "を端末で読む"),
+                () => read(i),
+                !p.listings,
+              )}
+            {(p.listings?.length ?? 0) < 20 &&
+              btn(i + 1 + "ページに手入力", () => {
+                page(i);
+                choose(-1);
+                edit(form(blank));
+                top();
+              })}
+          </View>
+        ))}
+        {btn("チラシと候補を削除", () =>
+          Alert.alert("端末から削除しますか？", "追加済みの買い物リストは残ります。", [
+            { text: "戻る" },
+            {
+              text: "削除",
+              onPress: () =>
+                run("削除中", async () => {
+                  await persist({ type: "remove", id: doc.id });
+                  filter("");
+                  back();
+                }),
+            },
+          ]),
+        )}
+      </View>
+      {!!doc.pages.some((p) => p.listings?.length) && (
+        <>
+          {text("よく買う順 ・ 直近90日", true)}
+          {field("店舗で絞り込む", shop, filter)}
+          {field("買い物日時（空欄は今）", target, (s) => {
+            plan(s);
+            confirm("");
+          })}
+          {text(
+            "税込単価で比較。メーカー・規格は履歴だけでは判別できません。3回未満や別容量は参考です。",
+          )}
+        </>
+      )}
+      {listings.map(
+        ({
+          o,
+          i,
+          j,
+          id,
+          q,
+          frequency,
+          min,
+          median,
+          unit,
+          price,
+          difference,
+          reason,
+          compatible,
+        }) => {
+          const added = rows.some(
+            (r) => r.value.kind === "item" && !r.value.done && key(r.value.name) === key(o.name),
+          );
+          return (
+            <View key={id} style={card}>
+              {text(o.name + "　" + (o.yen || "不明") + "円 ・ " + o.tax, true)}
+              {text(
+                o.shop +
+                  "　" +
+                  o.maker +
+                  "　" +
+                  (i + 1) +
+                  "ページ" +
+                  (o.position !== undefined ? " 上から" + o.position + "%" : ""),
+              )}
+              {text(
+                (o.size || "?") +
+                  o.unit +
+                  " × " +
+                  o.count +
+                  "点 ・ " +
+                  o.weekday +
+                  "　" +
+                  (o.terms || "条件不明"),
+              )}
+              {text([o.start, o.end].map((v) => v.replace("T", " ") || "日時不明").join(" 〜 "))}
+              {text(reason, true)}
+              {!!frequency &&
+                text(
+                  frequency +
+                    "回購入　中央値 " +
+                    median.toFixed(1) +
+                    "円　最安 " +
+                    min.toFixed(1) +
+                    "円 / " +
+                    unit +
+                    o.unit,
+                )}
+              {price !== null &&
+                q === o.count &&
+                text("掲載単価 " + price.toFixed(1) + "円 / " + unit + o.unit)}
+              {compatible.slice(0, 3).map((p) => (
+                <View key={p.lineId}>
+                  {text(
+                    p.date +
+                      " " +
+                      p.shop +
+                      " " +
+                      p.name +
+                      " " +
+                      p.size +
+                      p.unit +
+                      " × " +
+                      p.quantity +
+                      "　" +
+                      p.yen +
+                      "円",
+                  )}
+                </View>
+              ))}
+              {o.count > 1 &&
+                btn(q === 1 ? "セットで買う" : "1点だけ買う", () => {
+                  one(q === 1 ? "" : id);
+                  confirm("");
+                })}
+              {reason === "同一商品・条件の確認待ち" &&
+                btn("同じ商品で購入条件を満たす", () => confirm(id))}
+              {difference !== null &&
+                text(
+                  difference > 0
+                    ? "予想節約額 " + difference + "円"
+                    : difference === 0
+                      ? "普段と同額"
+                      : -difference + "円高い",
+                  true,
+                )}
+              {btn("編集する", () => {
+                page(i);
+                choose(j);
+                edit(form(o));
+                top();
+              })}
+              {added
+                ? text("買い物リストに追加済み")
+                : !!key(o.name) &&
+                  btn("品名と数量だけリストに追加", () => add(o.name, q || 1), true)}
+            </View>
+          );
+        },
+      )}
+    </>
+  );
+}

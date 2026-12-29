@@ -22,7 +22,7 @@ if (
         ["./issuer", process.env.EXPO_PUBLIC_MODE === "owner" ? "./issuer-pilot" : "./issuer"],
         ["./samples", "./no-samples"],
         ["./copy", "./regular-copy"],
-        ["./Offers", "./no-media"],
+        ["./Offers", "./Deals"],
         ["./share", "./no-media"],
       ]);
       return ctx.resolveRequest(ctx, replacements.get(name) ?? name, platform);

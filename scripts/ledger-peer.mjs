@@ -47,6 +47,15 @@ if (process.env.MANUAL_TEST === "yes" && process.argv[2] === "check") {
   );
   console.log("A sees B's purchase and completed list");
 }
+if (process.argv[2] === "deals") {
+  assert.equal(
+    rows.filter((r) => r.value.kind === "item" && r.value.name === "Milk" && r.value.quantity === 1)
+      .length,
+    1,
+  );
+  assert.doesNotMatch(JSON.stringify(rows), /base64|listings|flyer|原稿/);
+  console.log("One Milk item and no flyer data synchronized");
+}
 const total = monthly(rows, date.slice(0, 7));
 if (process.argv[2] === "receipt") {
   const saved = rows.filter((r) => r.value.receipt);

@@ -18,14 +18,18 @@ import type { FamilyStore } from "./store";
 export const releaseOrigin = Symbol();
 export const ownerRelease = Symbol();
 export type Bindings = {
-  [ownerRelease]?: {analysis:boolean;trial?:{starts:number;expires:number}};
+  [ownerRelease]?: {
+    analysis: boolean;
+    flyers?: boolean;
+    trial?: { starts: number; expires: number };
+  };
   [releaseOrigin]?: string;
   DB: D1Database;
   MASKED: R2Bucket;
   TASKS: Queue<{ family: string; job: string; generation: string }>;
   PILOT_ONLY?: string;
   REGULAR_SIGNUP?: string;
-  AI?: Pick<Ai,"run">;
+  AI?: Pick<Ai, "run">;
   AI_PROVIDER?: string;
   AI_RETRY_TEST?: string;
   AI_TIMEOUT_TEST_JOB?: string;

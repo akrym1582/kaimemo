@@ -51,13 +51,14 @@ const money = (n: number) => `${n.toLocaleString("ja-JP")} 円`;
 const numeric = (s: string) =>
   /^\d+$/.test(s.normalize("NFKC")) ? Number(s.normalize("NFKC")) : NaN;
 type Props = {
+  flyerUntil?: number;
   analysisUntil?: number;
   family: string | null;
   name: string;
   start: boolean;
   close: () => void;
 };
-export function Ledger({ family, name, start, close, analysisUntil }: Props) {
+export function Ledger({ family, name, start, close, flyerUntil, analysisUntil }: Props) {
   const demo = mode === "demo" || mode === "offline";
   const incoming = useShare();
   const dark = useColorScheme() === "dark";
@@ -554,6 +555,7 @@ export function Ledger({ family, name, start, close, analysisUntil }: Props) {
                 <>
                   {tab === "特売" && (family || demo) && (
                     <Offers
+                      flyerUntil={flyerUntil}
                       family={family ?? ""}
                       rows={rows}
                       doc={book.flyer}
@@ -568,7 +570,6 @@ export function Ledger({ family, name, start, close, analysisUntil }: Props) {
                   )}
                   {tab === "取込" &&
                     family &&
-                    !owner &&
                     !cameraStart &&
                     !book.scan &&
                     action("チラシを取り込む", () => go("特売"))}
@@ -638,7 +639,7 @@ export function Ledger({ family, name, start, close, analysisUntil }: Props) {
                               go("取込");
                             },
                           )}
-                          {!owner && action("チラシ", () => go("特売"))}
+                          {action("チラシ", () => go("特売"))}
                           {action("画像・取込", () => {
                             camera(false);
                             go("取込");
@@ -860,7 +861,8 @@ export function Ledger({ family, name, start, close, analysisUntil }: Props) {
       {!draft && !existing && !blocked && (
         <View style={{ flexDirection: "row", backgroundColor: card.backgroundColor }}>
           {tabs.map((label, index) => {
-            if (manualOnly && (label === "特売" || (!owner && label === "取込"))) return null;
+            if (manualOnly && !owner && (label === "特売" || (!owner && label === "取込")))
+              return null;
             const Icon = icons[index];
             const active = label === tab || (tab === "履歴" && label === "家計簿");
             return (
