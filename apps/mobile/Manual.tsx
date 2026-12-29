@@ -8,7 +8,12 @@ import { manualOnly, owner } from "./mode";
 if (owner) startSession();
 export default function Manual() {
   const [initial, first] = useState(owner);
-  const [family, select] = useState<{ id: string; name: string; analysisUntil?: number }>();
+  const [family, select] = useState<{
+    id: string;
+    name: string;
+    flyerUntil?: number;
+    analysisUntil?: number;
+  }>();
   if (!manualOnly) throw Error("Manual test build required");
   return (
     <SafeAreaProvider>
@@ -17,6 +22,7 @@ export default function Manual() {
           family={family.id}
           name={family.name}
           analysisUntil={family.analysisUntil}
+          flyerUntil={family.flyerUntil}
           start={false}
           close={() => {
             first(false);

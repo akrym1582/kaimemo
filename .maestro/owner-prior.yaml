@@ -1,0 +1,10 @@
+appId: jp.kaimemo.manual
+---
+- launchApp
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 30000
+- assertVisible: "2,000 円"
+- assertNotVisible: 特売
+- takeScreenshot: prior-v4
+- stopApp

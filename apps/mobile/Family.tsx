@@ -23,6 +23,7 @@ import { manualOnly, mode, standalone, owner } from "./mode";
 import { api, Denied, forget, login, requestAdmission, Reauthenticate, restore } from "./session";
 
 type Family = {
+  flyerUntil?: number;
   analysisUntil?: number;
   name: string;
   id: string;
@@ -379,7 +380,7 @@ export function FamilyPanel({
               )
             ) : (
               button(
-                mode === "manual" ? copy.test : "Google でログイン",
+                mode === "manual" && !owner ? copy.test : "Google でログイン",
                 async () => {
                   setReview(undefined);
                   await login();

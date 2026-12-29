@@ -49,6 +49,7 @@ export default {
         const capability = ownerCapability(AIG_RUN_TOKEN, OWNER_LUNA_CONFIG);
         if (capability?.trialStart)
           profile.trial = { starts: capability.trialStart, expires: capability.ownerExpires };
+        profile.flyers = capability?.flyers;
         profile.analysis =
           !!capability &&
           inputCeiling("text") <= capability.text &&

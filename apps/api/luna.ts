@@ -67,6 +67,12 @@ export function lunaRoutes(resolve: (env: Api["Bindings"]) => Provider | undefin
       { sid, device, sub } = c.var.principal,
       family = c.req.param("id");
     const tags = await Promise.all([sub, family, device].map((v) => digest(`luna:${v}`)));
+    if (
+      data.consent === "flyer-image-v1" &&
+      p.gateway !== "local-simulation" &&
+      !("flyers" in p && p.flyers === true)
+    )
+      throw new HTTPException(403);
     const max = p[data.mode];
     if (!Number.isSafeInteger(max) || max <= 0 || max > 10000000) throw new HTTPException(503);
     const owner = "ownerExpires" in p ? p.ownerExpires : undefined;
@@ -116,7 +122,7 @@ export function lunaRoutes(resolve: (env: Api["Bindings"]) => Provider | undefin
     if (reserved.meta.changes !== 1) throw new HTTPException(409);
     // An ambiguous response, cancellation or crash leaves the full charge. Never resend.
     try {
-      const { review, input, output } = await invoke(
+      const { review, flyer, input, output } = await invoke(
         data,
         p.dispatch,
         p.gateway,
@@ -140,7 +146,7 @@ export function lunaRoutes(resolve: (env: Api["Bindings"]) => Provider | undefin
         .run();
       if (done.meta.changes !== 1) throw Error("closed");
       return c.json(
-        { job: data.job, candidate: review },
+        { job: data.job, candidate: flyer ?? review },
         { headers: { "Cache-Control": "no-store" } },
       );
     } catch {

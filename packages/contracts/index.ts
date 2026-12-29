@@ -126,7 +126,37 @@ export const offerSchema = z.strictObject({
   unknown: z.boolean(),
 });
 export type Offer = z.infer<typeof offerSchema>;
+// Only printed fields. No model-generated eligibility, savings or links.
+const fragment = z.string().max(50);
+export const clipping = z.strictObject({
+  shop: fragment,
+  maker: fragment,
+  name: fragment,
+  size: z.int().min(0).max(999999),
+  unit: z.enum(["g", "ml", "個", "?"]),
+  count: z.int().min(0).max(99),
+  yen: z.int().min(0).max(9999999),
+  start: z.string().max(16),
+  end: z.string().max(16),
+  weekday: z.enum(["毎日", "月", "火", "水", "木", "金", "土", "日", "?"]),
+  terms: z.string().max(100),
+  tax: z.enum(["税込", "税別", "?"]),
+});
+export const flyerResult = z.strictObject({ products: z.array(clipping).max(10) });
+export type Clipping = z.infer<typeof clipping>;
+export const savedClipping = clipping.extend({
+  member: z.enum(["会員限定", "制限なし", "?"]).optional(),
+  maxCount: z.int().min(0).max(9999).optional(),
+  minSpend: z.int().min(0).max(9999999).optional(),
+  historyName: name.optional(),
+  verified: z.boolean(),
+  position: z.int().min(0).max(100).optional(),
+});
+export type Listing = z.infer<typeof savedClipping>;
 export const flyerPage = z.strictObject({
+  listings: z.array(savedClipping).max(20).optional(),
+  revision: z.int().nonnegative().optional(),
+  sent: z.boolean().optional(),
   job: z.uuid(),
   state: z.enum(["pending", "failed", "read", "ready", "ended"]),
   text: z.array(adLine).max(36).optional(),

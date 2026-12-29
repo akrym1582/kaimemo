@@ -27,7 +27,22 @@ const icon = (name: string) =>
   ({ ヨーグルト: "🥣", 食パン: "🍞", 牛乳: "🥛", たまご: "🥚", 洗剤: "🧴" })[name] ?? "🛍️";
 const price = (o: Offer) =>
   o.yen ? (o.count > 1 ? `${o.count}点で${o.yen}円` : `${o.yen}円`) : "価格要確認";
-export function Offers({
+import { Offers as Deals } from "./Deals";
+export function Offers(props: Parameters<typeof Legacy>[0]) {
+  const [active, set] = useState(false);
+  if (active) return <Deals {...props} flyerUntil={Number.MAX_SAFE_INTEGER} />;
+  return (
+    <>
+      {mode === "e2e" && props.doc?.pages.length === 1 && props.doc.pages[0].state === "ready" && (
+        <Pressable accessibilityRole="button" onPress={() => set(true)}>
+          <Text style={{ color: "#1957BF", padding: 16 }}>家族版で比較</Text>
+        </Pressable>
+      )}
+      <Legacy {...props} />
+    </>
+  );
+}
+function Legacy({
   family,
   doc,
   source,
@@ -37,6 +52,7 @@ export function Offers({
   top,
   refresh,
 }: {
+  flyerUntil?: number;
   family: string;
   doc?: Flyer;
   source?: string;

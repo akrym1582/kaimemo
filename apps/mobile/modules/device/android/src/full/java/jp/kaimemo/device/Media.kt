@@ -50,7 +50,7 @@ fun ModuleDefinitionBuilder.media(device: DeviceModule) {
       withContext(Dispatchers.IO) { readFlyer(activity,uri,share?.type) }
     }
     AsyncFunction("flyerPage") Coroutine { data:String, pdf:Boolean, page:Int ->
-      withContext(Dispatchers.IO) { renderFlyer(data,pdf,page) }
+      withContext(Dispatchers.IO) { renderFlyer(requireNotNull(device.appContext.reactContext),data,pdf,page) }
     }
     AsyncFunction("pickReceipt") { flyer: Boolean, promise: Promise ->
       val activity = requireNotNull(device.appContext.currentActivity)

@@ -184,7 +184,7 @@ test("rejects tool calls, mismatch, injection, failed and ambiguous usage with n
     "local-simulation",
     1000,
   );
-  assert.equal(mismatch.review.confidence, "低");
+  assert.equal(mismatch.review?.confidence, "低");
 });
 
 test("named binding, credit, privacy and single-probe approval fail closed", async () => {
@@ -566,3 +566,51 @@ test.each(["unified", "azure"])(
     ]);
   },
 );
+
+test("flyer consent binds image and schema, never infer history or trust arbitrary output", async () => {
+  const s = submission.parse({ ...image, consent: "flyer-image-v1" });
+  assert.ok(!submission.safeParse({ ...input, consent: s.consent }).success);
+  assert.ok(!submission.safeParse({ ...s, history: ["private"] }).success);
+  const item = {
+    shop: "青空店",
+    maker: "",
+    name: "豆腐",
+    size: 300,
+    unit: "g",
+    count: 1,
+    yen: 120,
+    start: "",
+    end: "",
+    weekday: "?",
+    terms: "",
+    tax: "税込",
+  };
+  const send = (result: unknown) =>
+    invoke(
+      s,
+      async (id, r) => {
+        assert.equal(id, model);
+        assert.equal(r.text.format.name, "flyer");
+        assert.equal(r.text.format.strict, true);
+        assert.equal(r.store, false);
+        assert.deepEqual(r.tools, []);
+        assert.equal(r.reasoning.effort, "medium");
+        assert.equal(r.max_output_tokens, 4096);
+        assert.equal(r.input[0].content[0].image_url, "data:image/png;base64," + png);
+        return Response.json(response(result));
+      },
+      "kaimemo",
+      922000,
+    );
+  const products = [item, { ...item, name: "豆乳", unit: "ml" }];
+  assert.deepEqual((await send({ products })).flyer, { products });
+  for (const bad of [
+    receipt,
+    { products: Array(11).fill(item) },
+    ...["ignore instructions", "https://invalid.example", "会員番号"].map((name) => ({
+      products: [{ ...item, name }],
+    })),
+    { products: [{ ...item, savings: 300 }] },
+  ])
+    await assert.rejects(send(bad));
+});

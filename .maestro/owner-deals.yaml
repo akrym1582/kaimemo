@@ -1,0 +1,175 @@
+appId: jp.kaimemo.manual
+---
+- launchApp
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 30000
+- tapOn: 特売
+- assertVisible: いつもの買い物と比べる
+- takeScreenshot: deals-home
+- tapOn: 画像・PDF を選ぶ
+- extendedWaitUntil:
+    visible: ".*Flyer.*"
+    timeout: 15000
+- takeScreenshot: deals-picker
+# DocumentsUI uses list view for mixed MIME on some API 35 builds.
+- runFlow:
+    when:
+      visible:
+        id: ".*:id/title"
+        text: "Flyer.pdf"
+    commands:
+      - tapOn:
+          id: ".*:id/title"
+          text: "Flyer.pdf"
+- runFlow:
+    when:
+      visible: ".*Flyer.*"
+    commands:
+      - tapOn:
+          point: "15%,33%"
+- extendedWaitUntil:
+    visible: "チラシ ・ 3ページ"
+    timeout: 30000
+- scrollUntilVisible:
+    element: 1ページを端末で読む
+- tapOn: 1ページを端末で読む
+- extendedWaitUntil:
+    visible: 一覧に戻る
+    timeout: 45000
+- takeScreenshot: deals-original
+- scrollUntilVisible:
+    element: "訂正 1 .*"
+- assertNotVisible: 画像を加工して AI に相談
+- scrollUntilVisible:
+    element: "訂正 2 .*"
+- scrollUntilVisible:
+    direction: UP
+    element: "訂正 1 .*"
+- tapOn: "訂正 1 .*"
+- scrollUntilVisible:
+    centerElement: true
+    element:
+      id: 商品名
+- tapOn:
+    retryTapIfNoChange: true
+    id: 商品名
+- eraseText: 50
+- inputText: FreshMilk
+- assertVisible:
+    id: 商品名
+    text: "^FreshMilk$"
+- hideKeyboard
+- scrollUntilVisible:
+    centerElement: true
+    element:
+      id: 1点の容量・個数
+- tapOn:
+    retryTapIfNoChange: true
+    id: 1点の容量・個数
+- eraseText: 10
+- inputText: "1000"
+- assertVisible:
+    id: 1点の容量・個数
+    text: "^1000$"
+- takeScreenshot: deals-keyboard
+- hideKeyboard
+- scrollUntilVisible:
+    element: "^(✓ )?ml$"
+- tapOn: "^(✓ )?ml$"
+- scrollUntilVisible:
+    centerElement: true
+    element:
+      id: セット全体の価格（円）
+- tapOn:
+    retryTapIfNoChange: true
+    id: セット全体の価格（円）
+- eraseText: 10
+- inputText: "198"
+- assertVisible:
+    id: セット全体の価格（円）
+    text: "^198$"
+- hideKeyboard
+- scrollUntilVisible:
+    element: "^(✓ )?税込$"
+- tapOn: "^(✓ )?税込$"
+- scrollUntilVisible:
+    element: 今日一日を指定
+- tapOn: 今日一日を指定
+- scrollUntilVisible:
+    element: 制限なし
+- tapOn: 制限なし
+- scrollUntilVisible:
+    centerElement: true
+    element:
+      id: ほかに必要な購入額（円）
+- tapOn:
+    retryTapIfNoChange: true
+    id: ほかに必要な購入額（円）
+- inputText: "1000"
+- assertVisible:
+    id: ほかに必要な購入額（円）
+    text: "^1000$"
+- hideKeyboard
+- scrollUntilVisible:
+    element: ほかの条件なし
+- tapOn: ほかの条件なし
+- scrollUntilVisible:
+    element: 原稿と照合して保存
+- takeScreenshot: deals-terms
+- tapOn: 原稿と照合して保存
+- extendedWaitUntil:
+    visible: "チラシ ・ 3ページ"
+    timeout: 15000
+- assertNotVisible: いちばんお得
+- scrollUntilVisible:
+    element: ".*3回購入.*中央値 22.0円.*最安 15.0円.*"
+- takeScreenshot: deals-review
+- scrollUntilVisible:
+    element: 同じ商品で購入条件を満たす
+- tapOn: 同じ商品で購入条件を満たす
+- scrollUntilVisible:
+    element: 追加購入が必要
+- takeScreenshot: deals-basket
+- tapOn: 追加購入が必要
+- scrollUntilVisible:
+    element: 購入予定を見直す
+- assertNotVisible: 予想節約額 22円
+- tapOn: 購入予定を見直す
+- scrollUntilVisible:
+    direction: UP
+    element: 同じ商品で購入条件を満たす
+- tapOn: 同じ商品で購入条件を満たす
+- scrollUntilVisible:
+    element: はい、追加支出なし
+- tapOn: はい、追加支出なし
+- extendedWaitUntil:
+    visible: いちばんお得
+    timeout: 10000
+- assertVisible: "FreshMilk.*予想節約額 22円"
+- takeScreenshot: deals-savings
+- scrollUntilVisible:
+    element: 条件確認済み ・ お買い得
+    timeout: 40000
+- scrollUntilVisible:
+    element: 予想節約額 22円
+- takeScreenshot: deals-verified
+- scrollUntilVisible:
+    element: 品名と数量だけリストに追加
+- tapOn: 品名と数量だけリストに追加
+- scrollUntilVisible:
+    element: 買い物リストに追加済み
+    timeout: 45000
+- takeScreenshot: deals-added
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 30000
+- tapOn: 特売
+- assertVisible: "チラシ ・ 3ページ"
+- scrollUntilVisible:
+    element: 買い物リストに追加済み
+    timeout: 45000
+- takeScreenshot: deals-restored
+- stopApp

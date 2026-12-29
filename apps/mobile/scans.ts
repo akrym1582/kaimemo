@@ -13,7 +13,12 @@ export type EditScan =
   | { type: "retry"; job: string; next: string; corrected?: string; preparedText?: string };
 export function updateScan(book: Book, edit: EditScan) {
   if (edit.type === "batch") return editBatch(book, edit.edit);
-  if (edit.type === "import" || edit.type === "remove" || edit.type === "page")
+  if (
+    edit.type === "listings" ||
+    edit.type === "import" ||
+    edit.type === "remove" ||
+    edit.type === "page"
+  )
     return editFlyer(book, edit);
   if (edit.type === "erase") {
     book.originals = book.originals?.filter((o) => o.id !== edit.id);

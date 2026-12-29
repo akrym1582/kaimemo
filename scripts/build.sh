@@ -53,13 +53,14 @@ if [[ $EXPO_PUBLIC_MODE == owner ]];then
  "$aapt" dump permissions "$apk" > "$dir/permissions.txt"
  "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$dir/manifest.txt"
  unzip -Z1 "$apk" > "$dir/files.txt"
- grep -Fq "package: name='jp.kaimemo.preview' versionCode='4' versionName='0.4.0'" "$dir/badging.txt"
+ grep -Fq "package: name='jp.kaimemo.preview' versionCode='5' versionName='0.5.0'" "$dir/badging.txt"
  grep -Fxq "native-code: 'arm64-v8a'" "$dir/badging.txt"
  grep -Fq "name='android.permission.CAMERA'" "$dir/permissions.txt"
  grep -Fq "name='android.permission.INTERNET'" "$dir/permissions.txt"
  if grep '^uses-permission' "$dir/permissions.txt" | grep -Ev "name='(jp.kaimemo.preview.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION|android.permission.(CAMERA|INTERNET))'";then exit 1;fi
  if grep -Eq 'barcode_ui|android.intent.action.SEND|kaimemo_trust' "$dir/manifest.txt" || grep -q '^application-debuggable' "$dir/badging.txt";then exit 1;fi
  if grep -E 'local_ca|kaimemo_trust|Receipt.png|Flyer.png|META-INF/.*[.](RSA|DSA|EC)$' "$dir/files.txt";then exit 1;fi
+ if grep -Eq "PdfChecks|E: instrumentation" "$dir/manifest.txt";then exit 1;fi
  grep -Fq '/Jpan_ctc/optical/lstm_model.fb' "$dir/files.txt"
  tmp=$(mktemp)
  trap 'rm -f "$tmp"' EXIT

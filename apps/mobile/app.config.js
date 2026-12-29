@@ -4,7 +4,28 @@ const path = require("node:path");
 
 function demoEntry(config) {
   return withAndroidManifest(config, (cfg) => {
+    if (process.env.EXPO_PUBLIC_MODE === "upgrade") {
+      cfg.modResults.manifest.instrumentation = [
+        {
+          $: {
+            "android:name": "jp.kaimemo.device.PdfChecks",
+            "android:targetPackage": "jp.kaimemo.manual",
+          },
+        },
+      ];
+    }
     const app = cfg.modResults.manifest.application[0];
+    if (["upgrade", "owner"].includes(process.env.EXPO_PUBLIC_MODE)) {
+      app.service ??= [];
+      app.service.push({
+        $: {
+          "android:name": "jp.kaimemo.device.PdfSandbox",
+          "android:exported": "false",
+          "android:isolatedProcess": "true",
+          "android:process": ":pdf",
+        },
+      });
+    }
     if (["upgrade", "owner", "offline"].includes(process.env.EXPO_PUBLIC_MODE)) {
       // Expo Camera declares an optional Play Services barcode UI download.
       // The trial only needs its camera and the bundled Japanese OCR model.
@@ -107,12 +128,12 @@ module.exports = () => {
   return {
     name: owner || mode === "regular" ? "かいメモ" : `kaimemo ${mode}`,
     slug: "kaimemo",
-    version: owner ? "0.4.0" : mode === "offline" ? "0.3.0" : "0.2.0",
+    version: owner ? "0.5.0" : mode === "offline" ? "0.3.0" : "0.2.0",
     userInterfaceStyle: "automatic",
     platforms: ["android"],
     android: {
       package: upgrade ? "jp.kaimemo.manual" : owner ? "jp.kaimemo.preview" : `jp.kaimemo.${mode}`,
-      versionCode: owner ? 4 : mode === "offline" ? 3 : 2,
+      versionCode: owner ? 5 : mode === "offline" ? 3 : 2,
       allowBackup: false,
       intentFilters:
         ["demo", "offline"].includes(mode) || manual

@@ -51,13 +51,14 @@ const money = (n: number) => `${n.toLocaleString("ja-JP")} 円`;
 const numeric = (s: string) =>
   /^\d+$/.test(s.normalize("NFKC")) ? Number(s.normalize("NFKC")) : NaN;
 type Props = {
+  flyerUntil?: number;
   analysisUntil?: number;
   family: string | null;
   name: string;
   start: boolean;
   close: () => void;
 };
-export function Ledger({ family, name, start, close, analysisUntil }: Props) {
+export function Ledger({ family, name, start, close, flyerUntil, analysisUntil }: Props) {
   const demo = mode === "demo" || mode === "offline";
   const incoming = useShare();
   const dark = useColorScheme() === "dark";
@@ -131,10 +132,24 @@ export function Ledger({ family, name, start, close, analysisUntil }: Props) {
     };
   }, [worker, mutate]);
   useEffect(() => {
+    if (tab !== "特売") return;
+    // Android can leave a newly focused offer input behind the numeric keyboard.
+    // Measure after the IME resize and leave room for the tabs and field label.
+    const ime = Keyboard.addListener("keyboardDidShow", () => {
+      const list = scroll.current;
+      requestAnimationFrame(() => {
+        const input = TextInput.State.currentlyFocusedInput();
+        if (list && list === scroll.current && input)
+          list.getScrollResponder().scrollResponderScrollNativeHandleToKeyboard(input, 148, true);
+      });
+    });
+    return () => ime.remove();
+  }, [tab]);
+  useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (!lock.current) {
         // A late Android back event during IME teardown must not discard a draft.
-        if ((existing || draft) && TextInput.State.currentlyFocusedInput()) {
+        if ((existing || draft || tab === "特売") && TextInput.State.currentlyFocusedInput()) {
           Keyboard.dismiss();
           return true;
         }
@@ -223,6 +238,8 @@ export function Ledger({ family, name, start, close, analysisUntil }: Props) {
       </View>
     );
   }
+  const syncError =
+    error && family && note("更新できません。接続と端末の空き容量を確認してください。");
   function note(s: string) {
     return <Text style={{ color: ink, fontSize: 16 }}>{s}</Text>;
   }
@@ -463,7 +480,8 @@ export function Ledger({ family, name, start, close, analysisUntil }: Props) {
                 {action(error ? "再試行" : "同期する", () => mutate())}
               </View>
             )}
-            {error && family && note("更新できません。接続と端末の空き容量を確認してください。")}
+            {/* Keep the sync status and retry at the top, without moving offer buttons under a finger. */}
+            {tab !== "特売" && syncError}
             {!!incoming.version && tab !== "特売" && (
               <View style={card}>
                 {note(
@@ -554,6 +572,7 @@ export function Ledger({ family, name, start, close, analysisUntil }: Props) {
                 <>
                   {tab === "特売" && (family || demo) && (
                     <Offers
+                      flyerUntil={flyerUntil}
                       family={family ?? ""}
                       rows={rows}
                       doc={book.flyer}
@@ -568,7 +587,6 @@ export function Ledger({ family, name, start, close, analysisUntil }: Props) {
                   )}
                   {tab === "取込" &&
                     family &&
-                    !owner &&
                     !cameraStart &&
                     !book.scan &&
                     action("チラシを取り込む", () => go("特売"))}
@@ -638,7 +656,7 @@ export function Ledger({ family, name, start, close, analysisUntil }: Props) {
                               go("取込");
                             },
                           )}
-                          {!owner && action("チラシ", () => go("特売"))}
+                          {action("チラシ", () => go("特売"))}
                           {action("画像・取込", () => {
                             camera(false);
                             go("取込");
@@ -856,11 +874,12 @@ export function Ledger({ family, name, start, close, analysisUntil }: Props) {
             )}
           </>
         )}
+        {!blocked && tab === "特売" && syncError}
       </ScrollView>
       {!draft && !existing && !blocked && (
         <View style={{ flexDirection: "row", backgroundColor: card.backgroundColor }}>
           {tabs.map((label, index) => {
-            if (manualOnly && (label === "特売" || (!owner && label === "取込"))) return null;
+            if (manualOnly && !owner && (label === "特売" || label === "取込")) return null;
             const Icon = icons[index];
             const active = label === tab || (tab === "履歴" && label === "家計簿");
             return (

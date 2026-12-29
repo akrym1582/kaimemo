@@ -309,6 +309,17 @@ test("owner entry: pre-upgrade pilot token, signed DPoP, D1 grant, text/image, b
       (await (await signed("/v1/me", paid)).json<{ families: { analysisUntil?: number }[] }>())
         .families[0].analysisUntil === rec.expires;
     assert.equal(await canSend(), true);
+    const poster = {
+      mode: "image",
+      job: crypto.randomUUID(),
+      consent: "flyer-image-v1",
+      image: png,
+      mime: "image/png",
+    };
+    const enabled = { ...paid, OWNER_LUNA_CONFIG: JSON.stringify({ ...rec, flyers: true }) };
+    const path = "/v1/families/f/luna";
+    assert.equal((await signed(path, paid, poster)).status, 403);
+    assert.equal((await signed("/v1/families/x/luna", enabled, poster)).status, 403);
     let tries = 0;
     function latch() {
       let resolve!: () => void;
@@ -330,7 +341,13 @@ test("owner entry: pre-upgrade pilot token, signed DPoP, D1 grant, text/image, b
         started.resolve();
         await resume.promise;
       }
-      if (tries === 3) throw Error("unknown");
+      if (body.response_format.json_schema.name === "flyer") {
+        assert.equal(body.messages[1].content[0].image_url.url, "data:image/png;base64," + png);
+        const answer = chatResponse();
+        answer.choices[0].message.content = JSON.stringify({ products: [] });
+        return Response.json(answer);
+      }
+      if (tries === 4) throw Error("unknown");
       return Response.json(chatResponse());
     });
     const first = crypto.randomUUID();
@@ -350,8 +367,11 @@ test("owner entry: pre-upgrade pilot token, signed DPoP, D1 grant, text/image, b
     resume.resolve();
     assert.equal((await pending).status, 200);
     assert.equal((await call("text", first, paid)).status, 409);
-    assert.equal((await call("image", undefined, paid)).status, 200);
+    assert.equal((await signed(path, enabled, poster)).status, 200);
+    assert.equal((await signed(path, enabled, poster)).status, 409);
     assert.equal(tries, 2);
+    assert.equal((await call("image", undefined, paid)).status, 200);
+    await DB.prepare("DELETE FROM luna_usage WHERE job=?").bind(poster.job).run();
     assert.equal(trial.margin, 5000000);
     await DB.exec("UPDATE luna_usage SET charged=22499999;");
     assert.equal(await canSend(), true);
@@ -370,7 +390,7 @@ test("owner entry: pre-upgrade pilot token, signed DPoP, D1 grant, text/image, b
     assert.equal((await call("image", last, paid)).status, 409);
     assert.equal((await call("text", undefined, paid)).status, 409);
     assert.equal(await canSend(), false);
-    assert.equal(tries, 3);
+    assert.equal(tries, 4);
     assert.equal(
       await DB.prepare("SELECT charged FROM luna_usage WHERE state='uncertain'").first("charged"),
       trial.trialHold,
@@ -442,7 +462,7 @@ test.each(["text", "image"])(
         );
       const ok = send(12000);
       await vi.advanceTimersByTimeAsync(12001);
-      assert.equal((await ok).review.total, 600);
+      assert.equal((await ok).review?.total, 600);
       const rejected = assert.rejects(send(26000), /Provider deadline/);
       await vi.advanceTimersByTimeAsync(25001);
       await rejected;
