@@ -9,9 +9,24 @@ if (["demo", "offline"].includes(process.env.EXPO_PUBLIC_MODE)) {
     return ctx.resolveRequest(ctx, replacement, platform);
   };
 }
-if (["manual", "preview", "regular", "local"].includes(process.env.EXPO_PUBLIC_MODE)) {
+if (
+  ["upgrade", "owner", "manual", "preview", "regular", "local"].includes(
+    process.env.EXPO_PUBLIC_MODE,
+  )
+) {
   config.resolver.resolveRequest = (ctx, name, platform) => {
     const local = require("node:path").dirname(ctx.originModulePath) === __dirname;
+    if (local && ["upgrade", "owner"].includes(process.env.EXPO_PUBLIC_MODE)) {
+      const replacements = new Map([
+        ["./App", "./Manual"],
+        ["./issuer", process.env.EXPO_PUBLIC_MODE === "owner" ? "./issuer-pilot" : "./issuer"],
+        ["./samples", "./no-samples"],
+        ["./copy", "./regular-copy"],
+        ["./Offers", "./no-media"],
+        ["./share", "./no-media"],
+      ]);
+      return ctx.resolveRequest(ctx, replacements.get(name) ?? name, platform);
+    }
     if (local && ["regular", "local"].includes(process.env.EXPO_PUBLIC_MODE)) {
       if (name === "./App") return ctx.resolveRequest(ctx, "./Regular", platform);
       if (name === "./samples") return ctx.resolveRequest(ctx, "./no-samples", platform);

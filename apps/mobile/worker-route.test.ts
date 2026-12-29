@@ -50,3 +50,25 @@ test("only fixed Worker routes reach transport and redirects never authorize", a
     workerRequest(origin, "/v1/me", get, async () => Response.redirect("https://other.example")),
   );
 });
+
+test("owner keeps the approved pilot origin for enrolment, data and receipt requests", async () => {
+  const base = "https://kaimemo.synthetic.workers.dev";
+  const path = "/v1/families/00000000-0000-4000-8000-000000000000/luna";
+  let calls = 0;
+  const send: typeof fetch = async (url, options) => {
+    calls++;
+    assert.equal(options?.redirect, "error");
+    assert.ok(String(url).startsWith(base + "/"));
+    return new Response();
+  };
+  for (const route of ["/enroll/request", "/enroll/challenge", path, "/v1/logout"])
+    await workerRequest(base, route, { method: "POST" }, send, true);
+  for (const origin of [
+    "https://kaimemo-regular.synthetic.workers.dev",
+    base + "/other",
+    base.replace("https:", "http:"),
+  ])
+    await assert.rejects(workerRequest(origin, path, { method: "POST" }, send, true));
+  await assert.rejects(workerRequest(base, "/history", { method: "GET" }, send, true));
+  assert.equal(calls, 4);
+});

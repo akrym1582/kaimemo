@@ -35,11 +35,15 @@ test("家族試用の設定不足・ID混同・不正な接続先・試験鍵は
     { EXPO_PUBLIC_TOKEN: "test" },
     { AI_TIMEOUT_TEST_JOB: "test" },
     { ACCESS_KEY: "test" },
+    { AIG_RUN_TOKEN: "test" },
+    { OWNER_LUNA_CONFIG: "test" },
   ])
     assert.throws(() => preview({ ...proposed, ...invalid }));
   const before = process.env;
   try {
     process.env = { NODE_ENV: "test", ...proposed };
+    assert.throws(() => app(), /disabled pending approval/);
+    process.env = { NODE_ENV: "test", ...proposed, EXPO_PUBLIC_MODE: "owner" };
     assert.throws(() => app(), /disabled pending approval/);
     process.env = { NODE_ENV: "test", EXPO_PUBLIC_MODE: "demo" };
     const demo = app();

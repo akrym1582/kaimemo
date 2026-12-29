@@ -106,3 +106,61 @@ export function approvedAzure(
     decode: decodeChat,
   };
 }
+
+// Independent of both one-shot probes. A short-lived private operator record
+// covers every accepted input, never an estimate supplied by the caller.
+const ownerRecord = azure.omit({ textHash: true, imageHash: true }).extend({
+  purpose: z.literal("owner-v1"),
+  deployment: z.literal(azureModel),
+  text: z.literal(64000),
+  image: z.literal(64000),
+});
+const trialRecord = ownerRecord.extend({
+  purpose: z.literal("owner-trial-v1"),
+  sku: z.literal("global-standard"),
+  ratesVerified: z.literal(true),
+  gatewayDayNanoUsd: z.literal(50000000),
+  text: z.literal(922000),
+  image: z.literal(922000),
+  inputNanoUsd: z.literal(300),
+  outputNanoUsd: z.literal(900),
+});
+export function ownerCapability(
+  token: unknown,
+  config: unknown,
+  now = Math.floor(Date.now() / 1000),
+) {
+  if (
+    typeof token !== "string" ||
+    !/^[A-Za-z0-9_-]{32,256}$/.test(token) ||
+    typeof config !== "string" ||
+    config.length > 2048
+  )
+    return;
+  try {
+    const a = z.discriminatedUnion("purpose", [ownerRecord, trialRecord]).parse(JSON.parse(config));
+    const trial = a.purpose === "owner-trial-v1";
+    const rate = (input: number, output: number) =>
+      input * a.inputNanoUsd + output * a.outputNanoUsd;
+    if (
+      a.verifiedAt > now ||
+      a.expires <= now + 30 ||
+      a.expires - a.verifiedAt > 7 * 86400 ||
+      (trial ? rate(a.image, outputLimit) > 300000000 : rate(a.image, outputLimit) >= 25000000)
+    )
+      return;
+    return {
+      gateway: a.gateway,
+      text: a.text,
+      image: a.image,
+      ownerExpires: a.expires,
+      trialStart: trial ? a.verifiedAt : undefined,
+      probe: undefined,
+      dispatch: azureDispatch(a, token, fetch, trial),
+      charge: rate,
+      decode: decodeChat,
+    };
+  } catch {
+    return;
+  }
+}

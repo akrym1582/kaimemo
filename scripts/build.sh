@@ -6,11 +6,12 @@ case "$1" in
    export EXPO_PUBLIC_MODE=offline EXPO_NO_DOTENV=1
    abi=arm64-v8a
    if [[ $1 == offline-test ]];then abi=x86_64;fi ;;
- regular|preview)
+ owner|regular|preview)
    # No signing secret allowed in the build job. Expo still requires independent approval.
    [[ ! -v PREVIEW_KEYSTORE && ! -v PREVIEW_STORE_PASSWORD ]]
-   if [[ $EXPO_PUBLIC_MODE == regular ]]; then export EXPO_NO_DOTENV=1; fi
+   if [[ $EXPO_PUBLIC_MODE != preview ]]; then export EXPO_NO_DOTENV=1; fi
    abi=arm64-v8a ;;
+ upgrade) test -s .tls/ca.crt; abi=x86_64 ;;
  local|manual|e2e) bash scripts/tls.sh; abi=x86_64 ;;
  demo) abi=x86_64,arm64-v8a ;;
  smoke) export EXPO_PUBLIC_MODE=demo; abi=x86_64,arm64-v8a ;;
@@ -20,7 +21,7 @@ cd apps/mobile
 pnpm exec expo prebuild --clean --platform android --no-install
 cd android
 grep -Fq gradle-9.0.0-bin.zip gradle/wrapper/gradle-wrapper.properties
-if [[ $EXPO_PUBLIC_MODE == preview || $EXPO_PUBLIC_MODE == regular ]]; then
+if [[ $EXPO_PUBLIC_MODE == owner || $EXPO_PUBLIC_MODE == preview || $EXPO_PUBLIC_MODE == regular ]]; then
  test ! -e app/src/main/res/raw/local_ca.crt
  sed -i '/^        release {/,/^        }/s/signingConfig signingConfigs.debug/signingConfig null/' app/build.gradle
  grep -Fq 'signingConfig null' app/build.gradle
@@ -42,6 +43,32 @@ if [[ $EXPO_PUBLIC_MODE == demo ]]; then
  sed -i '/^        release {/,/^        }/s/signingConfig signingConfigs.debug/signingConfig null/' app/build.gradle
 fi
 ./gradlew :app:assembleRelease -PreactNativeArchitectures="$abi" --max-workers=2 --no-daemon
+if [[ $EXPO_PUBLIC_MODE == owner ]];then
+ trap 'echo "Owner APK check failed at line $LINENO" >&2' ERR
+ apk=app/build/outputs/apk/release/app-release-unsigned.apk
+ dir=../../../evidence/owner
+ mkdir -p "$dir"
+ aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+ "$aapt" dump badging "$apk" > "$dir/badging.txt"
+ "$aapt" dump permissions "$apk" > "$dir/permissions.txt"
+ "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$dir/manifest.txt"
+ unzip -Z1 "$apk" > "$dir/files.txt"
+ grep -Fq "package: name='jp.kaimemo.preview' versionCode='4' versionName='0.4.0'" "$dir/badging.txt"
+ grep -Fxq "native-code: 'arm64-v8a'" "$dir/badging.txt"
+ grep -Fq "name='android.permission.CAMERA'" "$dir/permissions.txt"
+ grep -Fq "name='android.permission.INTERNET'" "$dir/permissions.txt"
+ if grep '^uses-permission' "$dir/permissions.txt" | grep -Ev "name='(jp.kaimemo.preview.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION|android.permission.(CAMERA|INTERNET))'";then exit 1;fi
+ if grep -Eq 'barcode_ui|android.intent.action.SEND|kaimemo_trust' "$dir/manifest.txt" || grep -q '^application-debuggable' "$dir/badging.txt";then exit 1;fi
+ if grep -E 'local_ca|kaimemo_trust|Receipt.png|Flyer.png|META-INF/.*[.](RSA|DSA|EC)$' "$dir/files.txt";then exit 1;fi
+ grep -Fq '/Jpan_ctc/optical/lstm_model.fb' "$dir/files.txt"
+ tmp=$(mktemp)
+ trap 'rm -f "$tmp"' EXIT
+ unzip -p "$apk" assets/index.android.bundle > "$tmp"
+ for pin in "$PREVIEW_ORIGIN" "$PREVIEW_ANDROID_CLIENT" "$PREVIEW_WEB_CLIENT" "$PREVIEW_CERT_SHA1" "$PREVIEW_CERT_SHA256";do grep -aFq "$pin" "$tmp";done
+ if grep -aiEq '127[.]0[.]0[.]1:878[78]|api[.]openai[.]com|gateway[.]ai[.]cloudflare[.]com|LOCAL_TEST_JWK|AIG_RUN_TOKEN|OWNER_LUNA_CONFIG' "$tmp";then exit 1;fi
+ sha256sum "$apk" | tee "$dir/unsigned.sha256"
+ exit 0
+fi
 if [[ $EXPO_PUBLIC_MODE == offline ]];then
  apk=app-release.apk
  if [[ $1 == offline ]];then apk=app-release-unsigned.apk;fi

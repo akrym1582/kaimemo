@@ -182,8 +182,18 @@ if [[ $mode == manual ]];then
  const b=require("node:fs").readFileSync(0)
  if(b.length!==16||b.toString().startsWith("SQLite format 3"))process.exit(1)
  console.log("Encrypted database header check passed")' > database-check.txt
+ if [[ -n ${UPGRADE_APK:-} ]];then
+   adb shell dumpsys package "$app" | grep 'versionCode=2 ' > update.txt
+   before=$(adb shell "sha256sum /data/data/$app/files/SQLite/*.db")
+   adb install -r "$UPGRADE_APK"
+   adb shell dumpsys package "$app" | grep 'versionCode=4 ' >> update.txt
+   test -n "$before" && test "$before" = "$(adb shell "sha256sum /data/data/$app/files/SQLite/*.db")" || exit 1
+   echo 'Encrypted DB unchanged before first launch' >> update.txt
+   run_flow owner-update
+   test -s upgraded.png && test -s intake.png || exit 1
+ fi
  node "$project/scripts/revoke.mjs"
- run_flow revoked
+ if [[ -n ${UPGRADE_APK:-} ]];then run_flow owner-revoked;else run_flow revoked;fi
  test -z "$(adb shell "find /data/data/$app/files/SQLite -name '*.db*'")"
  echo "Local registration removed on revocation" >> database-check.txt
  for screenshot in entry-dark pending pending-action before-grant start authenticated family ledger keyboard manual queued cold-offline synced prices shared-list revoked;do test -s "$screenshot.png";done

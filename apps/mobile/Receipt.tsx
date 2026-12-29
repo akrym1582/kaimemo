@@ -2,7 +2,7 @@ import { Photo } from "./Photo";
 import { interpret } from "@kaimemo/domain";
 import { decimal } from "./number";
 import * as vault from "expo-secure-store";
-import { mode } from "./mode";
+import { mode, owner } from "./mode";
 import { receiptId, practiceReceipt } from "./samples";
 import { calculate, minimized as redact, imageId, amount, productKey } from "@kaimemo/domain";
 import {
@@ -44,6 +44,7 @@ const device = requireNativeModule<{
 type Props = {
   existing?: Row;
   family: string | null;
+  analysisUntil?: number;
   rows: Row[];
   scan?: Scan;
   batch?: Draft[];
@@ -58,10 +59,12 @@ type Props = {
   cameraStart: boolean;
 };
 const setting = "receipt.method.v1";
-const local = mode === "offline";
-const explanation = local
+const offline = mode === "offline";
+const disclosure = offline
   ? "端末内で日本語を読み取ります。AI は未設定です。写真や文字は送信しません。原本と下書きは24時間で削除対象です。"
-  : "合成試験 ・ 送信先はローカル Worker の模擬解析です。実運用では Cloudflare の AI Gateway 経由で GPT-6 Luna に送ります。料金が発生し、一時保持される場合があります。";
+  : owner
+    ? "端末での読み取りは無料です。AI は確認した文字または画像を Cloudflare AI Gateway 経由で Azure の GPT-6 Luna に送ります。費用が発生し、一時保持される場合があります。個人情報を除いてください。確定した明細は家族と共有します。"
+    : "合成試験 ・ 送信先はローカル Worker の模擬解析です。実運用では Cloudflare の AI Gateway 経由で GPT-6 Luna に送ります。料金が発生し、一時保持される場合があります。";
 const blank: ReceiptLine = {
   name: "",
   quantity: 1,
@@ -116,6 +119,7 @@ export function Receipt(props: Props) {
 }
 function Reader({
   family,
+  analysisUntil,
   existing,
   scan,
   manual,
@@ -131,6 +135,19 @@ function Reader({
   back,
   open,
 }: Props & { open?: (id: string) => void }) {
+  const [stopped, stop] = useState(false);
+  const local =
+    offline || (owner && (stopped || !analysisUntil || analysisUntil * 1000 <= Date.now() + 30000));
+  const explanation =
+    owner && local
+      ? "AI は利用停止中です。画像と原文は端末だけに保存し、確定した明細を家族に共有します。"
+      : owner && analysisUntil
+        ? "AI 試用（最長7日）・" +
+          new Date(analysisUntil * 1000).toLocaleString("ja-JP") +
+          "まで。" +
+          disclosure +
+          " 結果不明でも料金が発生し、再解析は別料金になる場合があります。"
+        : disclosure;
   const demo = mode === "demo";
   const dark = useColorScheme() === "dark",
     ink = dark ? "#EDF4FF" : "#132848",
@@ -193,13 +210,16 @@ function Reader({
       await run();
     } catch (e) {
       if (e instanceof Denied || e instanceof Reauthenticate) refresh();
+      if (owner && label.includes("AI")) stop(true);
       warn(
         e instanceof Conflict
           ? "同じ処理を続けられません。利用枠や期限を確認してください。"
           : e instanceof Error && e.message === "Duplicate"
             ? "この画像は登録済みです。"
             : !local && label.includes("AI")
-              ? "AIに接続できません。再試行するか手入力してください。"
+              ? owner
+                ? "AI の結果を確認できません。再解析は別料金になる場合があります。端末での読み取りか手入力も選べます。"
+                : "AIに接続できません。再試行するか手入力してください。"
               : "読み取れません。鮮明な JPEG・PNG（8MB・1600万画素まで）を選び直すか手入力してください。",
       );
     } finally {
@@ -267,14 +287,22 @@ function Reader({
       showCamera();
     }
   });
-  async function analyze(s: Scan, png?: string) {
+  async function analyze(s: Scan, png?: string, onDevice = false) {
     if (Boolean(s.vision) !== Boolean(png) || Date.now() >= s.expires) throw Error("Review again");
+    if (
+      owner &&
+      !local &&
+      !onDevice &&
+      (!analysisUntil || analysisUntil * 1000 <= Date.now() + 30000)
+    )
+      throw Error("Trial expired");
     const body = png
       ? { job: s.job, mode: "image", consent: "image-v1", mime: "image/png", image: png }
       : { job: s.job, mode: "text", consent: "text-v1", text: redact(s.corrected ?? s.raw) };
-    const result = local
-      ? { job: s.job, candidate: localCandidate(s.corrected ?? s.raw) }
-      : await api(`/families/${family}/luna`, "POST", body);
+    const result =
+      local || onDevice
+        ? { job: s.job, candidate: localCandidate(s.corrected ?? s.raw) }
+        : await api(`/families/${family}/luna`, "POST", body);
     if (result.job !== s.job) throw Error("Unexpected response");
     const review = candidate.parse(result.candidate);
     if (!mounted.current) return;
@@ -406,12 +434,12 @@ function Reader({
     Alert.alert(
       duplicate
         ? "同じ購入の可能性があります"
-        : local
+        : offline
           ? "端末の支出に登録"
           : demo
             ? "練習の支出に登録"
             : "家族の支出に登録",
-      `${v.shop}　${computed.total}円\n${existing ? "明細と税区分を更新します。" : local ? "端末内のみ。原本と初回候補は24時間・最新10件まで。" : demo ? "この端末だけに保存します。見本の原文と初回候補は取込から24時間で削除対象になります。" : "原画像・原文・初回候補は端末のみ、取込から24時間・最新10件まで。家族には共有されません。"}`,
+      `${v.shop}　${computed.total}円\n${existing ? "明細と税区分を更新します。" : offline ? "端末内のみ。原本と初回候補は24時間・最新10件まで。" : demo ? "この端末だけに保存します。見本の原文と初回候補は取込から24時間で削除対象になります。" : "原画像・原文・初回候補は端末のみ、取込から24時間・最新10件まで。家族には共有されません。"}`,
       [
         { text: "戻る" },
         {
@@ -503,7 +531,7 @@ function Reader({
           </View>
         ))}
         {button(
-          "この内容で解析",
+          owner && !local ? "この文字を送信して AI で解析" : "この内容で解析",
           () =>
             guard(local ? "端末で変換中…" : "AI で解析中…", async () => {
               consent(undefined);
@@ -515,6 +543,7 @@ function Reader({
                 } catch (e) {
                   if (!batch.length || e instanceof Reauthenticate || e instanceof Denied) throw e;
                   await batchEdit({ type: "failed", job: d.job });
+                  if (owner) throw e;
                 }
               }
             }),
@@ -534,9 +563,10 @@ function Reader({
           original={scan.image}
           offline={local}
           busy={!!busy}
-          accept={(png) =>
-            guard(local ? "端末で読み取り中…" : "画像 AI で解析中…", async () => {
-              if (local) {
+          allowLocal={owner && !local}
+          accept={(png, onDevice) =>
+            guard(local || onDevice ? "端末で読み取り中…" : "画像 AI で解析中…", async () => {
+              if (local || onDevice) {
                 const preparedText = await device.readPrepared(png);
                 await persist({
                   type: "retry",
@@ -569,7 +599,7 @@ function Reader({
     );
     const labels = {
       waiting: local ? "確認待ち" : "送信待ち",
-      failed: "失敗 ・ 再試行可",
+      failed: owner ? "結果不明 ・ 再解析は別料金の可能性" : "失敗 ・ 再試行可",
       review: "要確認",
       checked: "確認済み ・ 登録対象",
     };
@@ -785,7 +815,13 @@ function Reader({
                   レシート全体を枠に合わせてください
                 </Text>
                 <Text style={{ color: "white" }}>
-                  {local ? "端末内で読み取り ・ 外部送信なし" : "合成画像のみ ・ 日本語 OCR 同梱"}
+                  {owner && local
+                    ? "端末 OCR ・ AI 停止中"
+                    : local
+                      ? "端末内で読み取り ・ 外部送信なし"
+                      : owner
+                        ? "日本語 OCR ・ 送信前に確認"
+                        : "合成画像のみ ・ 日本語 OCR 同梱"}
                 </Text>
               </View>
               {button("レシートを撮る", showCamera, true)}
@@ -793,6 +829,7 @@ function Reader({
             </>
           )}
           {button("手入力で登録", manual)}
+          {owner && note(local ? explanation : "AI 試用 ・ 最長7日。送信前に確認できます。")}
           {!camera && preferences()}
           {note(
             local
@@ -948,6 +985,12 @@ function Reader({
                   {button("訂正をやめる", () => correct(undefined))}
                 </View>
               )}
+              {owner &&
+                !local &&
+                source === undefined &&
+                button("AI に送らず端末で明細を作る", () =>
+                  guard("端末で変換中…", () => analyze(scan, undefined, true)),
+                )}
               {source === undefined &&
                 (local || !!masked.length) &&
                 button(
@@ -959,6 +1002,7 @@ function Reader({
                   true,
                 )}
               {!!error &&
+                !local &&
                 button("新しい解析で再試行", () =>
                   guard("AI 再試行", () =>
                     persist({ type: "retry", job: scan.job, next: Crypto.randomUUID() }),

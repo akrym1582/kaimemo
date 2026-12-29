@@ -5,7 +5,7 @@ const path = require("node:path");
 function demoEntry(config) {
   return withAndroidManifest(config, (cfg) => {
     const app = cfg.modResults.manifest.application[0];
-    if (process.env.EXPO_PUBLIC_MODE === "offline") {
+    if (["upgrade", "owner", "offline"].includes(process.env.EXPO_PUBLIC_MODE)) {
       // Expo Camera declares an optional Play Services barcode UI download.
       // The trial only needs its camera and the bundled Japanese OCR model.
       app["meta-data"] ??= [];
@@ -73,7 +73,9 @@ module.exports = () => {
   const mode = process.env.EXPO_PUBLIC_MODE;
   let origin;
   if (mode === "regular") origin = require("./regular-config.cjs")(process.env).origin;
-  if (mode === "preview") {
+  const upgrade = mode === "upgrade";
+  const owner = mode === "owner" || upgrade;
+  if (mode === "owner" || mode === "preview") {
     const { pins } = require("./preview-config.cjs")(process.env);
     const approved = require("../../packages/contracts/approval.ts").approvedPilot();
     if (!approved) throw Error("Family preview disabled pending approval");
@@ -85,18 +87,32 @@ module.exports = () => {
     });
     origin = pins.origin;
   }
-  if (!["offline", "demo", "e2e", "dev", "manual", "preview", "regular", "local"].includes(mode))
+  if (
+    ![
+      "upgrade",
+      "owner",
+      "offline",
+      "demo",
+      "e2e",
+      "dev",
+      "manual",
+      "preview",
+      "regular",
+      "local",
+    ].includes(mode)
+  )
     throw new Error("Specify demo, manual, e2e or dev. Production builds are disabled.");
-  const manual = mode === "regular" || mode === "local" || mode === "manual" || mode === "preview";
+  const manual =
+    owner || mode === "regular" || mode === "local" || mode === "manual" || mode === "preview";
   return {
-    name: mode === "regular" ? "かいメモ" : `kaimemo ${mode}`,
+    name: owner || mode === "regular" ? "かいメモ" : `kaimemo ${mode}`,
     slug: "kaimemo",
-    version: mode === "offline" ? "0.3.0" : "0.2.0",
+    version: owner ? "0.4.0" : mode === "offline" ? "0.3.0" : "0.2.0",
     userInterfaceStyle: "automatic",
     platforms: ["android"],
     android: {
-      package: `jp.kaimemo.${mode}`,
-      versionCode: mode === "offline" ? 3 : 2,
+      package: upgrade ? "jp.kaimemo.manual" : owner ? "jp.kaimemo.preview" : `jp.kaimemo.${mode}`,
+      versionCode: owner ? 4 : mode === "offline" ? 3 : 2,
       allowBackup: false,
       intentFilters:
         ["demo", "offline"].includes(mode) || manual
@@ -113,7 +129,11 @@ module.exports = () => {
       blockedPermissions: [
         ...(["demo", "offline"].includes(mode) || manual
           ? [
-              ...(mode === "offline" ? ["READ_MEDIA_VISUAL_USER_SELECTED"] : ["CAMERA"]),
+              ...(owner
+                ? []
+                : mode === "offline"
+                  ? ["READ_MEDIA_VISUAL_USER_SELECTED"]
+                  : ["CAMERA"]),
               ...(manual ? ["READ_MEDIA_VISUAL_USER_SELECTED"] : ["INTERNET"]),
               "ACCESS_NETWORK_STATE",
               "ACCESS_WIFI_STATE",
@@ -128,7 +148,7 @@ module.exports = () => {
               "RECEIVE_BOOT_COMPLETED",
             ].map((p) => `android.permission.${p}`)
           : []),
-        ...(["demo", "offline"].includes(mode)
+        ...(owner || ["demo", "offline"].includes(mode)
           ? ["com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE"]
           : []),
         "android.permission.RECORD_AUDIO",
@@ -138,14 +158,18 @@ module.exports = () => {
     },
     plugins: [
       "expo-secure-store",
-      ...(mode === "regular" ? [releaseTrust] : []),
+      ...((owner && !upgrade) || mode === "regular" ? [releaseTrust] : []),
       ["expo-sqlite", { useSQLCipher: true }],
-      ...(manual ? [demoEntry] : [["expo-camera", { recordAudioAndroid: false }]]),
+      ...(manual && !owner ? [demoEntry] : [["expo-camera", { recordAudioAndroid: false }]]),
       ...(["demo", "offline"].includes(mode)
         ? [demoEntry]
-        : mode === "preview" || mode === "regular"
-          ? []
-          : [localTrust]),
+        : owner
+          ? upgrade
+            ? [demoEntry, localTrust]
+            : [demoEntry]
+          : mode === "preview" || mode === "regular"
+            ? []
+            : [localTrust]),
       ...(manual ? [[require("./fixed-network.cjs"), { origin }]] : []),
       ...(mode === "dev" ? ["expo-dev-client"] : []),
     ],

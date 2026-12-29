@@ -43,6 +43,7 @@ export function azureDispatch(
   pins: { account: string; resource: string; deployment: string },
   token: string,
   transport: typeof fetch,
+  explicitCache = false,
 ): Dispatch {
   const { deployment } = pins;
   const url = `https://gateway.ai.cloudflare.com/v1/${pins.account}/kaimemo/azure-openai/${pins.resource}/${deployment}/chat/completions?api-version=${apiVersion}`;
@@ -76,6 +77,7 @@ export function azureDispatch(
       body: JSON.stringify({
         // Gateway model policies also inspect the JSON body.
         model: deployment,
+        ...(explicitCache ? { prompt_cache_options: { mode: "explicit" } } : {}),
         messages: [
           { role: "developer", content: request.instructions },
           { role: "user", content: [content] },

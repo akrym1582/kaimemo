@@ -26,12 +26,14 @@ function rects(marks: Mark[]) {
 export function Photo({
   original,
   offline,
+  allowLocal,
   accept,
   busy,
 }: {
   original: string;
   offline: boolean;
-  accept: (png: string) => void;
+  allowLocal?: boolean;
+  accept: (png: string, onDevice?: boolean) => void;
   busy: boolean;
 }) {
   const { width, height } = useWindowDimensions();
@@ -170,7 +172,16 @@ export function Photo({
           : "個人情報が残っていたら送信せず、加工してください。"}
       </Text>
       {!!preview &&
-        btn(offline ? "この画像を端末で読み取る" : "この画像で解析", () => accept(preview), true)}
+        btn(
+          offline
+            ? "この画像を端末で読み取る"
+            : allowLocal
+              ? "この画像を送信して AI で解析"
+              : "この画像で解析",
+          () => accept(preview),
+          true,
+        )}
+      {allowLocal && !!preview && btn("AI に送らず端末で読み取る", () => accept(preview, true))}
       <Modal visible={editing} onRequestClose={close} animationType="none">
         <View
           style={{

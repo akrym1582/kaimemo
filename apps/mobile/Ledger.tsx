@@ -19,7 +19,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import useSWR from "swr";
-import { manualOnly, mode } from "./mode";
+import { manualOnly, mode, owner } from "./mode";
 import { Offers } from "./Offers";
 import type { Book } from "./outbox";
 import { Receipt } from "./Receipt";
@@ -50,8 +50,14 @@ function form(row?: Row) {
 const money = (n: number) => `${n.toLocaleString("ja-JP")} 円`;
 const numeric = (s: string) =>
   /^\d+$/.test(s.normalize("NFKC")) ? Number(s.normalize("NFKC")) : NaN;
-type Props = { family: string | null; name: string; start: boolean; close: () => void };
-export function Ledger({ family, name, start, close }: Props) {
+type Props = {
+  analysisUntil?: number;
+  family: string | null;
+  name: string;
+  start: boolean;
+  close: () => void;
+};
+export function Ledger({ family, name, start, close, analysisUntil }: Props) {
   const demo = mode === "demo" || mode === "offline";
   const incoming = useShare();
   const dark = useColorScheme() === "dark";
@@ -471,6 +477,7 @@ export function Ledger({ family, name, start, close }: Props) {
             {book?.conflicts.map(conflict)}
             {existing && book ? (
               <Receipt
+                analysisUntil={analysisUntil}
                 existing={existing}
                 family={family}
                 rows={rows}
@@ -561,6 +568,7 @@ export function Ledger({ family, name, start, close }: Props) {
                   )}
                   {tab === "取込" &&
                     family &&
+                    !owner &&
                     !cameraStart &&
                     !book.scan &&
                     action("チラシを取り込む", () => go("特売"))}
@@ -570,6 +578,7 @@ export function Ledger({ family, name, start, close }: Props) {
                     action(copy.flyer, () => go("特売"))}
                   {tab === "取込" && (
                     <Receipt
+                      analysisUntil={analysisUntil}
                       key={book.scan?.job ?? "empty"}
                       family={family}
                       rows={rows}
@@ -620,7 +629,7 @@ export function Ledger({ family, name, start, close }: Props) {
                           {action(copy.flyer, () => go("特売"))}
                         </View>
                       )}
-                      {family && !manualOnly && (
+                      {family && (!manualOnly || owner) && (
                         <View style={rowStyle}>
                           {action(
                             book.scan || book.batch?.length ? "未確定のレシート" : "レシートを撮る",
@@ -629,7 +638,7 @@ export function Ledger({ family, name, start, close }: Props) {
                               go("取込");
                             },
                           )}
-                          {action("チラシ", () => go("特売"))}
+                          {!owner && action("チラシ", () => go("特売"))}
                           {action("画像・取込", () => {
                             camera(false);
                             go("取込");
@@ -851,7 +860,7 @@ export function Ledger({ family, name, start, close }: Props) {
       {!draft && !existing && !blocked && (
         <View style={{ flexDirection: "row", backgroundColor: card.backgroundColor }}>
           {tabs.map((label, index) => {
-            if (manualOnly && (label === "特売" || label === "取込")) return null;
+            if (manualOnly && (label === "特売" || (!owner && label === "取込"))) return null;
             const Icon = icons[index];
             const active = label === tab || (tab === "履歴" && label === "家計簿");
             return (

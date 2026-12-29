@@ -1,3 +1,5 @@
+import { trialHold, trialOpen } from "./owner-trial";
+import { inputCeiling } from "./owner-bound";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { type Api, digest } from "./identity";
@@ -9,9 +11,14 @@ import {
   submission,
   validateInput,
 } from "./luna-provider";
-import { charge, type approvedBinding, type approvedAzure } from "./luna-gateway";
+import {
+  charge,
+  type approvedBinding,
+  type approvedAzure,
+  type ownerCapability,
+} from "./luna-gateway";
 type Provider =
-  | NonNullable<ReturnType<typeof approvedBinding | typeof approvedAzure>>
+  | NonNullable<ReturnType<typeof approvedBinding | typeof approvedAzure | typeof ownerCapability>>
   | {
       gateway: "local-simulation";
       dispatch: Dispatch;
@@ -28,6 +35,18 @@ const active = `EXISTS(SELECT 1 FROM sessions s JOIN devices d ON s.device=d.id 
  WHERE s.id=?1 AND d.id=?2 AND u.id=?3 AND f.id=?4 AND f.deleting=0 AND d.revoked=0 AND u.disabled=0 AND s.revoked=0 AND s.expires>unixepoch())`;
 const sum = (since: string, extra = "1", field = "charged") =>
   `COALESCE((SELECT sum(${field}) FROM luna_usage WHERE created>=${since} AND ${extra}),0)`;
+const entitlement = (
+  seconds: 0 | 30,
+) => `EXISTS(SELECT 1 FROM owner_luna o JOIN pilot p ON p.subject_tag=o.actor
+ WHERE o.actor=?3 AND o.family=?4 AND p.slot IN(1,2) AND p.issuer='https://accounts.google.com' AND o.expires>unixepoch()+${seconds})`;
+const ownerBudget = `AND ?13>unixepoch()+30 AND expires>unixepoch()+30 AND ${entitlement(30)}
+ AND EXISTS(SELECT 1 FROM sessions WHERE id=?1 AND expires>unixepoch()+30)
+ AND global_day<=50000000 AND global_month<=1550000000
+ AND 50000000>=?11+${sum("unixepoch('now','start of day')")}
+ AND EXISTS(SELECT 1 FROM owner_limits WHERE id=1
+ AND family_day>=?11+${sum(day, "family=?7")}
+ AND family_month>=?11+${sum(month, "family=?7")}
+ AND lifetime>=?11+${sum("0")})`;
 export function lunaRoutes(resolve: (env: Api["Bindings"]) => Provider | undefined) {
   return new Hono<Api>().post("/v1/families/:id/luna", async (c) => {
     const p = resolve(c.env);
@@ -50,6 +69,8 @@ export function lunaRoutes(resolve: (env: Api["Bindings"]) => Provider | undefin
     const tags = await Promise.all([sub, family, device].map((v) => digest(`luna:${v}`)));
     const max = p[data.mode];
     if (!Number.isSafeInteger(max) || max <= 0 || max > 10000000) throw new HTTPException(503);
+    const owner = "ownerExpires" in p ? p.ownerExpires : undefined;
+    if (owner && max < inputCeiling(data.mode)) throw new HTTPException(503);
     const probe = p.probe;
     if (
       probe &&
@@ -60,27 +81,62 @@ export function lunaRoutes(resolve: (env: Api["Bindings"]) => Provider | undefin
     const rate = p.charge ?? charge;
     const hold = rate(max, outputLimit);
     const valid = [sid, device, sub, family];
-    const reserved = await db
-      .prepare(`INSERT OR IGNORE INTO luna_usage(job,actor,family,device,mode,bytes,held,charged,state)
+    const trial = "trialStart" in p ? p.trialStart : undefined;
+    const reserved = trial
+      ? await db
+          .prepare(`INSERT OR IGNORE INTO luna_usage(job,actor,family,device,mode,bytes,held,charged,state)
+ SELECT ?5,?6,?7,?8,?9,?10,?11,?11,'held' FROM owner_trial
+ WHERE ${trialOpen()} AND starts=?12 AND expires=?13 AND ?11=${trialHold}
+ AND ${active} AND ${entitlement(30)}
+ AND EXISTS(SELECT 1 FROM sessions WHERE id=?1 AND expires>unixepoch()+30)`)
+          .bind(...valid, data.job, ...tags, data.mode, bytes, hold, trial, owner)
+          .run()
+      : await db
+          .prepare(`INSERT OR IGNORE INTO luna_usage(job,actor,family,device,mode,bytes,held,charged,state)
  SELECT ?5,?6,?7,?8,?9,?10,?11,?11,'held' FROM luna_policy WHERE id=1 AND expires>unixepoch()+15 AND ${active}
  AND (?12=0 OR (?12>unixepoch()+15 AND NOT EXISTS(SELECT 1 FROM luna_usage WHERE mode=?9)
  AND COALESCE((SELECT sum(held) FROM luna_usage),0)+?11<=50000000))
+ ${owner ? ownerBudget : ""}
  AND global_day>=?11+${sum(day)} AND global_month>=?11+${sum(month)}
  AND user_day>=?11+${sum(day, "actor=?6")} AND user_month>=?11+${sum(month, "actor=?6")}
  AND bytes_day>=?10+${sum(day, "1", "bytes")}
  AND (?9!='image' OR images_day>(SELECT count(*) FROM luna_usage WHERE mode='image' AND created>=${day}))
  AND (SELECT count(*) FROM luna_usage WHERE created>=unixepoch()-60 AND (actor=?6 OR family=?7 OR device=?8))<12`)
-      .bind(...valid, data.job, ...tags, data.mode, bytes, hold, probe?.expires ?? 0)
-      .run();
+          .bind(
+            ...valid,
+            data.job,
+            ...tags,
+            data.mode,
+            bytes,
+            hold,
+            probe?.expires ?? 0,
+            ...(owner ? [owner] : []),
+          )
+          .run();
     if (reserved.meta.changes !== 1) throw new HTTPException(409);
     // An ambiguous response, cancellation or crash leaves the full charge. Never resend.
     try {
-      const { review, input, output } = await invoke(data, p.dispatch, p.gateway, max, p.decode);
+      const { review, input, output } = await invoke(
+        data,
+        p.dispatch,
+        p.gateway,
+        max,
+        p.decode,
+        !!owner,
+      );
       const done = await db
         .prepare(
-          `UPDATE luna_usage SET state='complete',input=?6,output=?7,charged=?8 WHERE job=?5 AND state='held' AND created>unixepoch()-15 AND ${active} AND EXISTS(SELECT 1 FROM luna_policy WHERE id=1 AND expires>unixepoch())`,
+          `UPDATE luna_usage SET state='complete',input=?6,output=?7,charged=?8 WHERE job=?5 AND state='held' AND created>unixepoch()-${owner ? 30 : 15} AND ${active} AND EXISTS(SELECT 1 FROM ${trial ? "owner_trial" : "luna_policy"} WHERE id=1 AND expires>unixepoch() ${trial ? "AND stopped=0 AND starts=?10 AND expires=?9" : ""}) ${owner ? `AND ?9>unixepoch() AND ${entitlement(0)}` : ""}`,
         )
-        .bind(...valid, data.job, input, output, rate(input, output))
+        .bind(
+          ...valid,
+          data.job,
+          input,
+          output,
+          rate(input, output),
+          ...(owner ? [owner] : []),
+          ...(trial ? [trial] : []),
+        )
         .run();
       if (done.meta.changes !== 1) throw Error("closed");
       return c.json(
