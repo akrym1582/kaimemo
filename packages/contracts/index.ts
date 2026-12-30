@@ -180,4 +180,4 @@ export const flyerSchema = z.strictObject({
 });
 export type Flyer = z.infer<typeof flyerSchema>;
 
-export { corners, checkedRegions, detection, type Region } from "./regions.ts";
+export { resizeRegion, corners, checkedRegions, detection, type Region } from "./regions.ts";

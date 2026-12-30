@@ -5,6 +5,7 @@ import {
   Modal,
   Pressable,
   ScrollView,
+  StatusBar,
   Text,
   View,
   useWindowDimensions,
@@ -13,7 +14,14 @@ import {
 import Svg, { Polygon, Circle } from "react-native-svg";
 import { requireNativeModule } from "expo";
 import * as Crypto from "expo-crypto";
-import { corners, type Region, type Scan, checkedRegions, detection } from "@kaimemo/contracts";
+import {
+  resizeRegion,
+  corners,
+  type Region,
+  type Scan,
+  checkedRegions,
+  detection,
+} from "@kaimemo/contracts";
 import { imageId } from "@kaimemo/domain";
 import { Photo } from "./Photo";
 import { api, Denied, Reauthenticate } from "./session";
@@ -53,6 +61,7 @@ export function Regions({
 }) {
   const [sheet, setSheet] = useState<Sheet>();
   const [boxes, setBoxes] = useState<Region[]>([]);
+  const [uncertain, flag] = useState(false);
   const [expected, count] = useState<number>();
   const [message, notify] = useState("");
   const [working, status] = useState("");
@@ -200,7 +209,7 @@ export function Regions({
     );
   const uri = "data:image/png;base64," + sheet.png;
   const w = Math.floor(
-    Math.min(width - 46, (Math.max(140, height - 240) * sheet.width) / sheet.height),
+    Math.min(width - 46, (Math.max(140, height - 316) * sheet.width) / sheet.height),
   );
   const h = (w * sheet.height) / sheet.width;
   const data = { count: boxes.length, uncertain: false, boxes };
@@ -225,7 +234,11 @@ export function Regions({
       const key = (["tl", "tr", "br", "bl"] as const)
         .slice()
         .sort((l, r) => dist(current[l]) - dist(current[r]))[0];
-      return { ...current, [key]: { x, y } };
+      const safe = (n: number) => Math.min(1000, Math.max(0, n));
+      return {
+        ...current,
+        [key]: { x: safe(current[key].x + x - a), y: safe(current[key].y + y - b) },
+      };
     }
     const l = Math.min(x, a),
       t = Math.min(y, b),
@@ -262,7 +275,9 @@ export function Regions({
           next[drawing] = box;
           setBoxes(next);
           draw(undefined);
-          notify("");
+          notify(
+            manual ? "枠を描きました。" : "角を動かしました。切り出し画像を確認してください。",
+          );
           top();
         }}
       >
@@ -315,6 +330,24 @@ export function Regions({
       </View>
     );
   }
+  function resize(expand: boolean) {
+    if (!sheet || drawing === undefined) return;
+    try {
+      setBoxes(resizeRegion(boxes, drawing, expand, sheet.width, sheet.height));
+      draw(undefined);
+      notify(
+        expand
+          ? "枠を広げました。隣の文字がないか確認してください。"
+          : "枠を縮めました。端が切れていないか確認してください。",
+      );
+      top();
+    } catch {
+      Alert.alert(
+        "範囲を変更できません",
+        "四隅の位置、大きさ、隣の紙との重なりを確認してください。",
+      );
+    }
+  }
   function discover() {
     if (!enabled || !family || !sheet) return;
     Alert.alert(
@@ -342,12 +375,13 @@ export function Regions({
               const result = detection.parse(r.candidate);
               checkedRegions(result, sheet.width, sheet.height);
               count(result.count);
+              flag(result.uncertain);
               setBoxes(result.boxes);
               notify(
                 !result.count
                   ? "枠が見つかりません。手で追加してください。"
                   : result.uncertain
-                    ? "検出が不確かです。紙が重なり合計が見えない場合は撮り直してください。"
+                    ? "各画像を拡大して、四隅と印字を確認してください。"
                     : "AI の候補には見落としがあります。枚数・四辺・合計を照合してください。",
               );
             }),
@@ -359,7 +393,8 @@ export function Regions({
     if (!sheet) return;
     Alert.alert(
       boxes.length + "枚すべての範囲を確認しましたか？",
-      "全ての紙が1枚ずつ入り、合計が見えることを確認してください。元の下書きを置き換えます。ここでは送信・購入登録しません。",
+      (uncertain ? "検出が不確かです。" : "") +
+        "全ての紙が1枚ずつ入り、合計が見えることを確認してください。元の下書きを置き換えます。ここでは送信・購入登録しません。",
       [
         { text: "戻る" },
         {
@@ -405,6 +440,7 @@ export function Regions({
           (expected === undefined ? "" : "（AI 候補 " + expected + "枚）"),
       )}
       {info}
+      {uncertain && label("検出が不確かです。見落としや文字の欠けに注意してください。")}
       {canvas(false)}
       {!boxes.length && enabled && (
         <>
@@ -490,6 +526,7 @@ export function Regions({
                   ((boxes.length + Number(scan.split === "attempted")) * 0.2802864).toFixed(4) +
                   "米ドル）。利用枠によって途中で止まります。"),
           )}
+          {uncertain && label("検出が不確かです。全ての画像で印字と枚数を確認してください。")}
           {btn("枠を確認して端末だけで読み取る", () => confirm(true), true)}
           {!local &&
             btn(
@@ -500,24 +537,31 @@ export function Regions({
       )}
       {cancel}
       <Modal visible={!!zoom} onRequestClose={() => enlarge(undefined)}>
-        <ScrollView>
-          <ScrollView horizontal>
-            {zoom && (
-              <Image
-                source={{ uri: "data:image/jpeg;base64," + zoom }}
-                resizeMode="contain"
-                style={{ width: width * 2, height: height * 1.5 }}
-              />
-            )}
+        <View style={{ flex: 1, paddingTop: StatusBar.currentHeight ?? 32, paddingBottom: 48 }}>
+          <ScrollView>
+            <ScrollView horizontal>
+              {zoom && (
+                <Image
+                  source={{ uri: "data:image/jpeg;base64," + zoom }}
+                  resizeMode="contain"
+                  style={{ width: width * 2, height: height * 1.5 }}
+                />
+              )}
+            </ScrollView>
           </ScrollView>
-        </ScrollView>
-        {btn("拡大を閉じる", () => enlarge(undefined))}
+          {btn("拡大を閉じる", () => enlarge(undefined))}
+        </View>
       </Modal>
       <Modal visible={drawing !== undefined} onRequestClose={() => draw(undefined)}>
-        <ScrollView
-          style={{ backgroundColor: "#132848" }}
-          contentContainerStyle={{ padding: 14, gap: 14 }}
-          scrollEnabled={true}
+        <View
+          style={{
+            backgroundColor: "#132848",
+            padding: 14,
+            paddingTop: (StatusBar.currentHeight ?? 32) + 14,
+            paddingBottom: 48,
+            gap: 14,
+            flex: 1,
+          }}
         >
           {label(
             manual
@@ -525,41 +569,22 @@ export function Regions({
               : "黄色の角を1つずつドラッグします。指を離すと反映します。",
           )}
           {canvas(true)}
-          {drawing !== undefined &&
-            boxes[drawing] &&
-            btn("枠を少し小さくする", () => {
-              const b = boxes[drawing];
-              const next = boxes.slice();
-              const [tl, tr, br, bl] = corners(b).map((p) => ({
-                x: Math.round(p.x * 0.99 + 5),
-                y: Math.round(p.y * 0.99 + 5),
-              }));
-              next[drawing] = { tl, tr, br, bl };
-              if (sheet) {
-                try {
-                  checkedRegions(
-                    { count: 1, uncertain: false, boxes: [next[drawing]] },
-                    sheet.width,
-                    sheet.height,
-                  );
-                } catch {
-                  Alert.alert("これ以上小さくできません");
-                  return;
-                }
-              }
-              setBoxes(next);
+          <ScrollView contentContainerStyle={{ gap: 10 }}>
+            {drawing !== undefined && boxes[drawing] && (
+              <>
+                {btn("枠を少し広げる", () => resize(true))}
+                {btn("枠を少し小さくする", () => resize(false))}
+              </>
+            )}
+            {drawing !== undefined &&
+              boxes[drawing] &&
+              btn(manual ? "四隅を動かす" : "長方形で囲み直す", () => setManual(!manual))}
+            {btn("囲むのをやめる", () => {
               draw(undefined);
-              notify("枠を縮めました。端が切れていないか確認してください。");
-              top();
+              move(undefined);
             })}
-          {drawing !== undefined &&
-            boxes[drawing] &&
-            btn(manual ? "四隅を動かす" : "長方形で囲み直す", () => setManual(!manual))}
-          {btn("囲むのをやめる", () => {
-            draw(undefined);
-            move(undefined);
-          })}
-        </ScrollView>
+          </ScrollView>
+        </View>
       </Modal>
     </>
   );

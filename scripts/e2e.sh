@@ -390,7 +390,7 @@ if [[ $mode == e2e ]]; then
  adb shell touch /sdcard/Download/Trio.jpg
  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/Trio.jpg
  run_flow regions
- for name in preview consent three corners crops drafts text results edit;do test -s "regions-$name.png";done
+ for name in preview consent three corners adjust zoom scroll crops drafts text results edit;do test -s "regions-$name.png";done
  grep -Eo 'POST /v1/families/[0-9a-f-]+/luna [0-9]{3}' "$state/worker.log" | awk '{print "luna", $3}' > regions-status.txt
  # Seven earlier successes + one detection + three separate, approved extractions.
  test "$(grep -cx 'luna 200' regions-status.txt)" = 11

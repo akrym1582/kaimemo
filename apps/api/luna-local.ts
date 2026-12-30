@@ -29,7 +29,7 @@ export const localLuna = lunaRoutes((env) =>
             req.text.format.name === "receipt_regions"
               ? {
                   count: 3,
-                  uncertain: false,
+                  uncertain: true,
                   boxes: [0, 296, 592].map((x) => ({
                     tl: { x: x + 144, y: 16 },
                     tr: { x: x + 381, y: 106 },

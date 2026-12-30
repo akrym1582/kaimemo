@@ -49,8 +49,36 @@ appId: jp.kaimemo.e2e
 - tapOn: 2枚目を囲み直す
 - assertVisible: 範囲を指で囲む
 - takeScreenshot: regions-corners
+- swipe:
+    start: "62%,19%"
+    end: "64%,18%"
+    duration: 800
+- extendedWaitUntil:
+    visible: 角を動かしました。切り出し画像を確認してください。
+    timeout: 10000
+- assertVisible: 検出が不確かです。見落としや文字の欠けに注意してください。
+- takeScreenshot: regions-adjust
+- scrollUntilVisible:
+    element: 2枚目を囲み直す
+- tapOn: 2枚目を囲み直す
 - tapOn: 枠を少し小さくする
 - assertVisible: 枠を縮めました。端が切れていないか確認してください。
+- scrollUntilVisible:
+    element: 2枚目を囲み直す
+- tapOn: 2枚目を囲み直す
+- tapOn: 枠を少し広げる
+- assertVisible: 枠を広げました。隣の文字がないか確認してください。
+- scrollUntilVisible:
+    element: 2枚目を拡大
+- tapOn: 2枚目を拡大
+- assertVisible: 拡大を閉じる
+- takeScreenshot: regions-zoom
+- swipe:
+    start: "72%,64%"
+    end: "72%,23%"
+    duration: 800
+- takeScreenshot: regions-scroll
+- tapOn: 拡大を閉じる
 - scrollUntilVisible:
     element: 枠を確認して文字解析の下書きへ
 - takeScreenshot: regions-crops

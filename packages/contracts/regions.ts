@@ -49,3 +49,25 @@ export function checkedRegions(value: unknown, width: number, height: number) {
   // No intermediate rounding. Android tests all four pixel corners at source resolution.
   return quads.map((points) => points.flatMap((p) => [p.x, p.y]));
 }
+
+// Keep the vertex centroid of this slip fixed, even far from the image center.
+export function resizeRegion(
+  boxes: Region[],
+  index: number,
+  expand: boolean,
+  width: number,
+  height: number,
+) {
+  const points = corners(boxes[index]);
+  const change = (key: "x" | "y") => {
+    const center = points.reduce((sum, p) => sum + p[key], 0) / 4;
+    return (v: number) => Math.round(center + (v - center) * (expand ? 1.02 : 0.98));
+  };
+  const x = change("x"),
+    y = change("y");
+  const [tl, tr, br, bl] = points.map((p) => ({ x: x(p.x), y: y(p.y) }));
+  const next = boxes.slice();
+  next[index] = { tl, tr, br, bl };
+  checkedRegions({ count: boxes.length, uncertain: false, boxes: next }, width, height);
+  return next;
+}
