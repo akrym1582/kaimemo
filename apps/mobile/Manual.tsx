@@ -11,6 +11,7 @@ export default function Manual() {
   const [family, select] = useState<{
     id: string;
     name: string;
+    splitUntil?: number;
     flyerUntil?: number;
     analysisUntil?: number;
   }>();
@@ -22,6 +23,7 @@ export default function Manual() {
           family={family.id}
           name={family.name}
           analysisUntil={family.analysisUntil}
+          splitUntil={family.splitUntil}
           flyerUntil={family.flyerUntil}
           start={false}
           close={() => {

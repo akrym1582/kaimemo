@@ -1,0 +1,149 @@
+appId: jp.kaimemo.e2e
+---
+- launchApp
+- tapOn: 家族を選ぶ・再接続
+- tapOn: わが家を開く
+- tapOn: 家族の家計簿を開く
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 20000
+- tapOn: 画像・取込
+- scrollUntilVisible:
+    element: OCR 設定 ・ 画像
+- tapOn: OCR 設定 ・ 画像
+- scrollUntilVisible:
+    element: 端末 OCR（標準）
+- tapOn: 端末 OCR（標準）
+- scrollUntilVisible:
+    direction: UP
+    element: 1枚の写真に複数 ・ 分割して取込
+- tapOn: 1枚の写真に複数 ・ 分割して取込
+- scrollUntilVisible:
+    element: 画像を選択
+- tapOn: 画像を選択
+- extendedWaitUntil:
+    visible: ".*Trio.*"
+    timeout: 20000
+- tapOn:
+    point: "15%,33%"
+- extendedWaitUntil:
+    visible: 分割する画像を確認
+    timeout: 30000
+- takeScreenshot: regions-preview
+- scrollUntilVisible:
+    element: この画像で枠を決める（送信なし）
+- tapOn: この画像で枠を決める（送信なし）
+- scrollUntilVisible:
+    element: AIでレシートを分割
+    centerElement: true
+- takeScreenshot: regions-consent
+- tapOn: AIでレシートを分割
+- extendedWaitUntil:
+    visible: 画像を送信して枠を検出
+    timeout: 10000
+- waitForAnimationToEnd
+- tapOn:
+    text: 送信をやめる
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    notVisible: 画像を送信して枠を検出
+    timeout: 10000
+- scrollUntilVisible:
+    direction: UP
+    element: 検出を取り消しました。画像は送信していません。
+- scrollUntilVisible:
+    element: AIでレシートを分割
+    centerElement: true
+- tapOn: AIでレシートを分割
+- extendedWaitUntil:
+    visible: 画像を送信して枠を検出
+    timeout: 10000
+- waitForAnimationToEnd
+- tapOn: 画像を送信して枠を検出
+- extendedWaitUntil:
+    visible: "分割範囲 ・ 3枚.*"
+    timeout: 35000
+- takeScreenshot: regions-three
+- scrollUntilVisible:
+    element: 2枚目を囲み直す
+- tapOn: 2枚目を囲み直す
+- assertVisible: 範囲を指で囲む
+- takeScreenshot: regions-corners
+- swipe:
+    start: "62%,19%"
+    end: "64%,18%"
+    duration: 800
+- extendedWaitUntil:
+    visible: 角を動かしました。切り出し画像を確認してください。
+    timeout: 10000
+- assertVisible: 検出が不確かです。見落としや文字の欠けに注意してください。
+- takeScreenshot: regions-adjust
+- scrollUntilVisible:
+    element: 2枚目を囲み直す
+- tapOn: 2枚目を囲み直す
+- tapOn: 枠を少し小さくする
+- assertVisible: 枠を縮めました。端が切れていないか確認してください。
+- scrollUntilVisible:
+    element: 2枚目を囲み直す
+- tapOn: 2枚目を囲み直す
+- tapOn: 枠を少し広げる
+- assertVisible: 枠を広げました。隣の文字がないか確認してください。
+- scrollUntilVisible:
+    element: 2枚目を拡大
+- tapOn: 2枚目を拡大
+- assertVisible: 拡大を閉じる
+- takeScreenshot: regions-zoom
+- swipe:
+    start: "72%,64%"
+    end: "72%,23%"
+    duration: 800
+- takeScreenshot: regions-scroll
+- tapOn: 拡大を閉じる
+- scrollUntilVisible:
+    element: 枠を確認して文字解析の下書きへ
+- takeScreenshot: regions-crops
+- tapOn: 枠を確認して文字解析の下書きへ
+- tapOn: 個別の下書きを作る
+- extendedWaitUntil:
+    visible: レシート一覧 ・ 3枚
+    timeout: 70000
+- assertVisible: 送信内容を確認（3枚）
+- takeScreenshot: regions-drafts
+- stopApp
+- launchApp
+- tapOn: 家族を選ぶ・再接続
+- tapOn: わが家を開く
+- tapOn: 家族の家計簿を開く
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 25000
+- tapOn: 未確定のレシート
+- tapOn: 送信内容を確認（3枚）
+- takeScreenshot: regions-text
+- scrollUntilVisible:
+    element: この内容で解析
+- tapOn: この内容で解析
+- extendedWaitUntil:
+    visible: "1枚目 ・ 要確認"
+    timeout: 65000
+- scrollUntilVisible:
+    element: "2枚目 ・ 要確認"
+- scrollUntilVisible:
+    element: "3枚目 ・ 要確認"
+- takeScreenshot: regions-results
+- scrollUntilVisible:
+    element:
+      id: review-2
+- tapOn:
+    id: review-2
+- scrollUntilVisible:
+    element:
+      id: shop-ai
+- tapOn:
+    id: shop-ai
+- eraseText: 25
+- inputText: TrialThree
+- hideKeyboard
+- assertVisible: TrialThree
+- takeScreenshot: regions-edit
+- stopApp

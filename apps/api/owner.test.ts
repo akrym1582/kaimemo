@@ -320,6 +320,11 @@ test("owner entry: pre-upgrade pilot token, signed DPoP, D1 grant, text/image, b
     const path = "/v1/families/f/luna";
     assert.equal((await signed(path, paid, poster)).status, 403);
     assert.equal((await signed("/v1/families/x/luna", enabled, poster)).status, 403);
+    const locate = { ...poster, job: crypto.randomUUID(), consent: "receipt-regions-v1" };
+    const split = { ...paid, OWNER_LUNA_CONFIG: JSON.stringify({ ...rec, regions: true }) };
+    assert.equal((await signed(path, paid, locate)).status, 403);
+    assert.equal((await signed(path, enabled, locate)).status, 403);
+    assert.equal((await signed("/v1/families/x/luna", split, locate)).status, 403);
     let tries = 0;
     function latch() {
       let resolve!: () => void;
@@ -360,6 +365,7 @@ test("owner entry: pre-upgrade pilot token, signed DPoP, D1 grant, text/image, b
     ]);
     assert.equal((await call("image", undefined, paid)).status, 409);
     assert.equal(await canSend(), false);
+    assert.equal((await signed(path, split, locate)).status, 409);
     assert.equal(
       await DB.prepare("SELECT charged FROM luna_usage").first("charged"),
       trial.trialHold,
@@ -385,6 +391,39 @@ test("owner entry: pre-upgrade pilot token, signed DPoP, D1 grant, text/image, b
     await DB.exec("UPDATE luna_usage SET charged=1248388000;");
     assert.equal(await canSend(), true);
     await DB.exec("UPDATE luna_usage SET charged=1000;");
+    const realMock = globalThis.fetch;
+    let detections = 0;
+    vi.stubGlobal("fetch", async (_url: string, options: RequestInit) => {
+      detections++;
+      const payload = JSON.parse(String(options.body));
+      assert.equal(payload.response_format.json_schema.name, "receipt_regions");
+      assert.equal(payload.model, "gpt-6-luna");
+      assert.equal(payload.messages[1].content[0].image_url.url, "data:image/png;base64," + png);
+      assert.equal(payload.reasoning_effort, "medium");
+      assert.deepEqual(payload.prompt_cache_options, { mode: "explicit" });
+      const answer = chatResponse();
+      answer.choices[0].message.content = JSON.stringify({
+        count: 1,
+        uncertain: true,
+        boxes: [
+          {
+            tl: { x: 0, y: 0 },
+            tr: { x: 1000, y: 0 },
+            br: { x: 1000, y: 1000 },
+            bl: { x: 0, y: 1000 },
+          },
+        ],
+      });
+      return Response.json(answer);
+    });
+    assert.equal((await signed(path, split, locate)).status, 200);
+    assert.equal((await signed(path, split, locate)).status, 409);
+    assert.equal(detections, 1);
+    assert.equal(
+      await DB.prepare("SELECT held FROM luna_usage WHERE job=?").bind(locate.job).first("held"),
+      trial.trialHold,
+    );
+    vi.stubGlobal("fetch", realMock);
     const last = crypto.randomUUID();
     assert.equal((await call("image", last, paid)).status, 503);
     assert.equal((await call("image", last, paid)).status, 409);

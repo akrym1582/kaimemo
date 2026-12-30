@@ -117,6 +117,7 @@ const ownerRecord = azure.omit({ textHash: true, imageHash: true }).extend({
 });
 const trialRecord = ownerRecord.extend({
   purpose: z.literal("owner-trial-v1"),
+  regions: z.literal(true).optional(),
   flyers: z.literal(true).optional(),
   sku: z.literal("global-standard"),
   ratesVerified: z.literal(true),
@@ -155,6 +156,7 @@ export function ownerCapability(
       text: a.text,
       image: a.image,
       ownerExpires: a.expires,
+      regions: trial && a.regions === true,
       flyers: trial && a.flyers === true,
       trialStart: trial ? a.verifiedAt : undefined,
       probe: undefined,

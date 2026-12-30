@@ -614,3 +614,48 @@ test("flyer consent binds image and schema, never infer history or trust arbitra
   ])
     await assert.rejects(send(bad));
 });
+
+test("region request is isolated from extraction, validates output and never retries", async () => {
+  const s = submission.parse({ ...image, consent: "receipt-regions-v1" });
+  assert.equal((await validateInput(s)) > 0, true);
+  const req = requestFor(s);
+  assert.equal(req.text.format.name, "receipt_regions");
+  assert.equal(req.text.format.strict, true);
+  assert.deepEqual(req.tools, []);
+  assert.equal(req.store, false);
+  assert.equal(req.reasoning.effort, "medium");
+  assert.equal(req.input[0].content[0].image_url, "data:image/png;base64," + png);
+  assert.doesNotMatch(
+    JSON.stringify(req.text.format.schema),
+    /shop|amount|payment|date|total|merchant|url/i,
+  );
+  assert.throws(() => submission.parse({ ...s, model: "other" }));
+  assert.throws(() => submission.parse({ ...input, consent: "receipt-regions-v1" }));
+  const boxes = [
+    { tl: { x: 0, y: 0 }, tr: { x: 1000, y: 0 }, br: { x: 1000, y: 1000 }, bl: { x: 0, y: 1000 } },
+  ];
+  const good = { boxes, count: 1, uncertain: false };
+  let n = 0;
+  const send = (answer: unknown) =>
+    invoke(
+      s,
+      async () => {
+        n++;
+        return Response.json(response(answer));
+      },
+      "local-simulation",
+      64000,
+    );
+  assert.deepEqual((await send(good)).regions, good);
+  for (const bad of [
+    { ...good, count: 2 },
+    { ...good, shop: "fake" },
+    { ...good, boxes: [{ ...boxes[0], right: -1 }] },
+    receipt,
+    { refusal: true },
+  ]) {
+    const before = n;
+    await assert.rejects(send(bad));
+    assert.equal(n, before + 1);
+  }
+});

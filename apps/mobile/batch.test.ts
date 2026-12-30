@@ -133,3 +133,54 @@ test("二枚目の原文と初回候補を残し、一枚ずつ登録して再�
   assert.match(payload, /FinalShop/);
   assert.doesNotMatch(payload, /private|DraftShop|会員番号|Ignore previous/);
 });
+
+test("splitting is atomic, survives interrupted detection and cannot replay or replace siblings", () => {
+  const { b, add } = setup();
+  const sibling = add();
+  const expires = Date.now() + 360000;
+  const photo = () => ({
+    expires,
+    id: crypto.randomUUID(),
+    job: crypto.randomUUID(),
+    image: "jpeg",
+    raw: "local",
+  });
+  const parent = photo(),
+    job = parent.job;
+  editBatch(b, { type: "append", scan: parent });
+  editBatch(b, { type: "partition", job });
+  editBatch(b, { type: "attempt", job });
+  const restored: Book = JSON.parse(JSON.stringify(b));
+  assert.throws(() => editBatch(restored, { type: "attempt", job }));
+  assert.throws(() => editBatch(restored, { type: "candidate", job, review }));
+  const parts = [photo(), photo(), photo()];
+  const before = JSON.stringify(restored);
+  for (const children of [
+    [],
+    Array.from({ length: 10 }, photo),
+    [parts[0], parts[0]],
+    [photo(), { ...photo(), id: sibling.id }],
+    [{ ...photo(), expires: expires + 1 }],
+  ]) {
+    assert.throws(() => editBatch(restored, { type: "divide", job, children }));
+    assert.equal(JSON.stringify(restored), before);
+  }
+  editBatch(restored, { type: "divide", job, children: parts });
+  assert.deepEqual(
+    restored.batch?.map((d) => d.id),
+    [sibling, ...parts].map((d) => d.id),
+  );
+  assert.throws(() => editBatch(restored, { type: "divide", job, children: parts }));
+  assert.deepEqual(restored.queue, []);
+  const single: Book = {
+    queue: [],
+    rows: [],
+    conflicts: [],
+    scan: { ...parent, split: "pending" },
+  };
+  editBatch(single, { type: "divide", job, children: parts });
+  assert.equal(single.scan, undefined);
+  assert.equal(single.batch?.length, 3);
+  editBatch(b, { type: "cancelDraft", job });
+  assert.throws(() => editBatch(b, { type: "divide", job, children: parts }));
+});

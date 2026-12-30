@@ -20,6 +20,7 @@ export const ownerRelease = Symbol();
 export type Bindings = {
   [ownerRelease]?: {
     analysis: boolean;
+    regions?: boolean;
     flyers?: boolean;
     trial?: { starts: number; expires: number };
   };

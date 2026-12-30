@@ -26,39 +26,50 @@ export const localLuna = lunaRoutes((env) =>
           if (content.type === "input_text" && content.text === JSON.stringify(["合計999999円"]))
             return new Response(null, { status: 429 });
           const result =
-            req.text.format.name === "flyer"
+            req.text.format.name === "receipt_regions"
               ? {
-                  products: [
-                    {
-                      name: "ヨーグルト",
-                      shop: "みどりマート",
-                      maker: "北の牧場",
-                      size: 350,
-                      unit: "g",
-                      count: 1,
-                      yen: 148,
-                      tax: "税込",
-                      start: "",
-                      end: "",
-                      terms: "条件なし",
-                      weekday: "毎日",
-                    },
-                  ],
+                  count: 3,
+                  uncertain: true,
+                  boxes: [0, 296, 592].map((x) => ({
+                    tl: { x: x + 144, y: 16 },
+                    tr: { x: x + 381, y: 106 },
+                    br: { x: x + 265, y: 984 },
+                    bl: { x: x + 28, y: 894 },
+                  })),
                 }
-              : interpret(
-                  content.type === "input_text"
-                    ? JSON.parse(content.text ?? "")
-                    : [
-                        "みどりマート",
-                        "2026/12/26 16:32",
-                        "牛乳500ml2個400円",
-                        "値引20円",
-                        "内税8%",
-                        "洗剤1個200円",
-                        "外税10%",
-                        "合計600円",
-                      ],
-                );
+              : req.text.format.name === "flyer"
+                ? {
+                    products: [
+                      {
+                        name: "ヨーグルト",
+                        shop: "みどりマート",
+                        maker: "北の牧場",
+                        size: 350,
+                        unit: "g",
+                        count: 1,
+                        yen: 148,
+                        tax: "税込",
+                        start: "",
+                        end: "",
+                        terms: "条件なし",
+                        weekday: "毎日",
+                      },
+                    ],
+                  }
+                : interpret(
+                    content.type === "input_text"
+                      ? JSON.parse(content.text ?? "")
+                      : [
+                          "みどりマート",
+                          "2026/12/26 16:32",
+                          "牛乳500ml2個400円",
+                          "値引20円",
+                          "内税8%",
+                          "洗剤1個200円",
+                          "外税10%",
+                          "合計600円",
+                        ],
+                  );
           return Response.json({
             model: "gpt-6-luna",
             store: false,

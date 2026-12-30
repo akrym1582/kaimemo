@@ -106,6 +106,13 @@ fun ModuleDefinitionBuilder.media(device: DeviceModule) {
         android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP)
       }
     }
+    // Crop the exact EXIF-free masked PNG the user saw. No path or external URI.
+    AsyncFunction("receiptRegion") Coroutine { png: String, bounds: List<Int>, vision: Boolean ->
+      withContext(Dispatchers.IO) {
+        val crop=maskedReceipt(png,bounds)
+        try { recognize(crop,vision) } finally { crop.recycle() }
+      }
+    }
     AsyncFunction("readPrepared") Coroutine { png: String ->
       withContext(Dispatchers.IO) {
         require(png.length <= 426668)
