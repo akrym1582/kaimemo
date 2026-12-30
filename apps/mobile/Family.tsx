@@ -23,6 +23,7 @@ import { manualOnly, mode, standalone, owner } from "./mode";
 import { api, Denied, forget, login, requestAdmission, Reauthenticate, restore } from "./session";
 
 type Family = {
+  splitUntil?: number;
   flyerUntil?: number;
   analysisUntil?: number;
   name: string;

@@ -1,3 +1,4 @@
+import { Regions } from "./Regions";
 import { Photo } from "./Photo";
 import { interpret } from "@kaimemo/domain";
 import { decimal } from "./number";
@@ -44,6 +45,8 @@ const device = requireNativeModule<{
 type Props = {
   existing?: Row;
   family: string | null;
+  splitUntil?: number;
+  capacity?: number;
   analysisUntil?: number;
   rows: Row[];
   scan?: Scan;
@@ -97,6 +100,7 @@ export function Receipt(props: Props) {
     <Reader
       key={draft.job}
       {...props}
+      capacity={limit - (props.batch?.length ?? 1) + 1}
       batch={undefined}
       scan={draft}
       back={close}
@@ -119,6 +123,8 @@ export function Receipt(props: Props) {
 }
 function Reader({
   family,
+  splitUntil,
+  capacity = limit,
   analysisUntil,
   existing,
   scan,
@@ -137,9 +143,12 @@ function Reader({
 }: Props & { open?: (id: string) => void }) {
   const [stopped, stop] = useState(false);
   const local =
-    offline || (owner && (stopped || !analysisUntil || analysisUntil * 1000 <= Date.now() + 30000));
-  const explanation =
-    owner && local
+    !!scan?.deviceOnly ||
+    offline ||
+    (owner && (stopped || !analysisUntil || analysisUntil * 1000 <= Date.now() + 30000));
+  const explanation = scan?.deviceOnly
+    ? "この下書きは端末内だけで読み取ります。家族に共有するのは確定した明細だけです。"
+    : owner && local
       ? "AI は利用停止中です。画像と原文は端末だけに保存し、確定した明細を家族に共有します。"
       : owner && analysisUntil
         ? "AI 試用（最長7日）・" +
@@ -157,6 +166,7 @@ function Reader({
   const row = { flexDirection: "row", gap: 8, flexWrap: "wrap", alignItems: "center" } as const;
   const [permission, request] = useCameraPermissions();
   const [camera, setCamera] = useState(false);
+  const [group, grouping] = useState(false);
   const [continuous, series] = useState(false);
   const [ready, setReady] = useState(false);
   const cameraView = useRef<CameraView>(null);
@@ -232,6 +242,7 @@ function Reader({
     const hash = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, pixels.image);
     if (mounted.current) {
       const scan = {
+        split: group ? ("pending" as const) : undefined,
         raw: pixels.raw,
         vision,
         image: pixels.image,
@@ -258,7 +269,10 @@ function Reader({
         if (!mounted.current) return;
         status(`読み取り中　${i + 1} / ${uris.length}`);
         try {
-          await accept(await device.scanGallery(uri, vision), batch.length + uris.length > 1);
+          await accept(
+            await device.scanGallery(uri, vision || group),
+            batch.length + uris.length > 1,
+          );
         } catch (e) {
           if (e instanceof Reauthenticate || e instanceof Denied) throw e;
           failures.push(
@@ -288,6 +302,7 @@ function Reader({
     }
   });
   async function analyze(s: Scan, png?: string, onDevice = false) {
+    if (s.split || (s.deviceOnly && !local)) throw Error("Review again");
     if (Boolean(s.vision) !== Boolean(png) || Date.now() >= s.expires) throw Error("Review again");
     if (
       owner &&
@@ -551,6 +566,31 @@ function Reader({
         )}
       </>
     );
+  if (scan?.split)
+    return (
+      <Regions
+        key={scan.job}
+        scan={scan}
+        family={family}
+        until={mode === "e2e" ? Number.MAX_SAFE_INTEGER : (splitUntil ?? 0) * 1000}
+        local={local}
+        available={capacity}
+        persist={batchEdit}
+        back={back}
+        top={top}
+        refresh={refresh}
+        discard={() => persist({ type: "discard", job: scan.job })}
+      />
+    );
+  const splitAction =
+    scan &&
+    !edit &&
+    !existing &&
+    !demo &&
+    !scan.deviceOnly &&
+    button("複数のレシートを分割", () =>
+      guard("分割準備中…", () => batchEdit({ type: "partition", job: scan.job })),
+    );
   if (scan?.vision && !edit && !existing)
     return (
       <>
@@ -558,6 +598,7 @@ function Reader({
         {error && notice(error)}
         {back && button("一覧に戻る", back)}
         {note(explanation)}
+        {splitAction}
         <Photo
           key={scan.job}
           original={scan.image}
@@ -595,7 +636,12 @@ function Reader({
   if (batch.length && !camera) {
     const selected = batch.filter((d) => d.state === "checked");
     const pending = batch.filter(
-      (d) => !d.vision && !d.review && redact(d.corrected ?? d.raw).length,
+      (d) =>
+        !d.split &&
+        (!d.deviceOnly || local) &&
+        !d.vision &&
+        !d.review &&
+        redact(d.corrected ?? d.raw).length,
     );
     const labels = {
       waiting: local ? "確認待ち" : "送信待ち",
@@ -609,7 +655,7 @@ function Reader({
         {note(`レシート一覧 ・ ${batch.length}枚`, true)}
         {busy && notice(busy)}
         {error && notice(error)}
-        {note("1枚ずつ別の購入として扱います。分割写真は合算せず、手入力してください。")}
+        {note("1枚の写真に複数のレシートがある場合は、送信前に開いて分割してください。")}
         {!!selected.length &&
           button(
             `確認済みの${selected.length}件を登録`,
@@ -658,15 +704,28 @@ function Reader({
           )}
         {batch.map((d, i) => (
           <View key={d.job} style={card}>
-            {note(`${i + 1}枚目 ・ ${labels[d.state]}`, true)}
             {note(
-              d.review
-                ? `${d.review.date} ${d.review.time}　${d.review.shop}　${d.review.total ?? "未読"}円`
-                : d.vision
-                  ? "画像 ・ 開いて確認してください"
-                  : redact(d.corrected ?? d.raw)
-                      .slice(0, 2)
-                      .join("　") || "文字なし ・ 訂正してください",
+              `${i + 1}枚目 ・ ${d.split ? "分割待ち" : d.deviceOnly && !d.review ? "端末のみ" : labels[d.state]}`,
+              true,
+            )}
+            {(d.split || d.deviceOnly || d.part) && (
+              <Image
+                accessibilityLabel={i + 1 + "枚目の画像"}
+                source={{ uri: "data:image/jpeg;base64," + d.image }}
+                resizeMode="contain"
+                style={{ height: 96 }}
+              />
+            )}
+            {note(
+              d.split
+                ? "枠を確認して個別に切り出してください。"
+                : d.review
+                  ? `${d.review.date} ${d.review.time}　${d.review.shop}　${d.review.total ?? "未読"}円`
+                  : d.vision
+                    ? "画像 ・ 開いて確認してください"
+                    : redact(d.corrected ?? d.raw)
+                        .slice(0, 2)
+                        .join("　") || "文字なし ・ 訂正してください",
             )}
             {d.review &&
               calculate(d.review.lines)?.total !== d.review.total &&
@@ -735,6 +794,7 @@ function Reader({
                       await persist({
                         type: "new",
                         scan: {
+                          split: group ? ("pending" as const) : undefined,
                           raw: pixels.raw,
                           image: pixels.image,
                           id: receiptId,
@@ -788,7 +848,7 @@ function Reader({
                       if (!photo) throw Error();
                       try {
                         await accept(
-                          await device.scanPhoto(photo, vision),
+                          await device.scanPhoto(photo, vision || group),
                           continuous || !!batch.length,
                         );
                       } finally {
@@ -824,6 +884,11 @@ function Reader({
                         : "合成画像のみ ・ 日本語 OCR 同梱"}
                 </Text>
               </View>
+              {button(
+                group ? "分割モード ・ 1枚ずつに戻す" : "1枚の写真に複数 ・ 分割して取込",
+                () => grouping(!group),
+              )}
+              {group && note("撮影または画像を選ぶと、認識前に分割範囲を確認します。")}
               {button("レシートを撮る", showCamera, true)}
               {button("画像を選択", gallery)}
             </>
@@ -848,6 +913,7 @@ function Reader({
                   ? `未確定 ・ 信頼度　${edit.confidence}　原画像と照合`
                   : "未確定 ・ 画像と原文はこの端末のみ",
           )}
+          {splitAction}
           {scan &&
             !scan.vision &&
             !scan.raw.trim() &&

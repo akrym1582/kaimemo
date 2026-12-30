@@ -40,6 +40,7 @@ export function updateScan(book: Book, edit: EditScan) {
     delete book.scan;
     return;
   }
+  if (current.split) throw Error("Split required");
   if (edit.type === "retry") {
     if (current.review) throw Error("Already reviewed");
     if (edit.preparedText !== undefined && !current.vision) throw Error("Unexpected image");

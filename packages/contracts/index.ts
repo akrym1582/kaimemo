@@ -91,6 +91,9 @@ export type Candidate = z.infer<typeof candidate>;
 export type ReceiptLine = z.infer<typeof receiptLine>;
 
 export const scanSchema = z.strictObject({
+  part: z.boolean().optional(),
+  split: z.enum(["pending", "attempted"]).optional(),
+  deviceOnly: z.boolean().optional(),
   vision: z.boolean().optional(),
   id: z.uuid(),
   job: z.uuid(),
@@ -176,3 +179,5 @@ export const flyerSchema = z.strictObject({
   pages: z.array(flyerPage).min(1).max(5),
 });
 export type Flyer = z.infer<typeof flyerSchema>;
+
+export { checkedRegions, detection, type Region } from "./regions.ts";

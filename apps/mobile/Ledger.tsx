@@ -51,6 +51,7 @@ const money = (n: number) => `${n.toLocaleString("ja-JP")} 円`;
 const numeric = (s: string) =>
   /^\d+$/.test(s.normalize("NFKC")) ? Number(s.normalize("NFKC")) : NaN;
 type Props = {
+  splitUntil?: number;
   flyerUntil?: number;
   analysisUntil?: number;
   family: string | null;
@@ -58,7 +59,15 @@ type Props = {
   start: boolean;
   close: () => void;
 };
-export function Ledger({ family, name, start, close, flyerUntil, analysisUntil }: Props) {
+export function Ledger({
+  family,
+  name,
+  start,
+  close,
+  splitUntil,
+  flyerUntil,
+  analysisUntil,
+}: Props) {
   const demo = mode === "demo" || mode === "offline";
   const incoming = useShare();
   const dark = useColorScheme() === "dark";
@@ -501,6 +510,7 @@ export function Ledger({ family, name, start, close, flyerUntil, analysisUntil }
             {book?.conflicts.map(conflict)}
             {existing && book ? (
               <Receipt
+                splitUntil={splitUntil}
                 analysisUntil={analysisUntil}
                 existing={existing}
                 family={family}
@@ -602,6 +612,7 @@ export function Ledger({ family, name, start, close, flyerUntil, analysisUntil }
                     action(copy.flyer, () => go("特売"))}
                   {tab === "取込" && (
                     <Receipt
+                      splitUntil={splitUntil}
                       analysisUntil={analysisUntil}
                       key={book.scan?.job ?? "empty"}
                       family={family}

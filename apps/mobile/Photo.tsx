@@ -26,12 +26,14 @@ function rects(marks: Mark[]) {
 export function Photo({
   original,
   offline,
+  splitting,
   allowLocal,
   accept,
   busy,
 }: {
   original: string;
   offline: boolean;
+  splitting?: boolean;
   allowLocal?: boolean;
   accept: (png: string, onDevice?: boolean) => void;
   busy: boolean;
@@ -147,7 +149,7 @@ export function Photo({
           padding: 10,
         }}
       >
-        {offline ? "仕上がり確認 ・ 送信なし" : "送信する画像"}
+        {splitting ? "分割する画像を確認" : offline ? "仕上がり確認 ・ 送信なし" : "送信する画像"}
       </Text>
       {preview ? (
         <>
@@ -173,11 +175,13 @@ export function Photo({
       </Text>
       {!!preview &&
         btn(
-          offline
-            ? "この画像を端末で読み取る"
-            : allowLocal
-              ? "この画像を送信して AI で解析"
-              : "この画像で解析",
+          splitting
+            ? "この画像で枠を決める（送信なし）"
+            : offline
+              ? "この画像を端末で読み取る"
+              : allowLocal
+                ? "この画像を送信して AI で解析"
+                : "この画像で解析",
           () => accept(preview),
           true,
         )}

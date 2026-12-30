@@ -16,6 +16,9 @@ export const draftSchema = scanSchema.extend({
 });
 export type Draft = z.infer<typeof draftSchema>;
 export type BatchEdit =
+  | { type: "partition"; job: string }
+  | { type: "attempt"; job: string }
+  | { type: "divide"; job: string; children: Scan[] }
   | { type: "append"; scan: Scan }
   | { type: "cancelDraft" | "failed" | "uncheck"; job: string }
   | { type: "replace"; job: string; next: string; corrected?: string; preparedText?: string }
@@ -45,6 +48,46 @@ export function verified(v: Candidate) {
 export function editBatch(book: Book, edit: BatchEdit) {
   const drafts = book.batch ?? [];
   const existing = [...book.rows, ...book.queue, ...book.conflicts];
+  if (edit.type === "partition" || edit.type === "attempt" || edit.type === "divide") {
+    const parent = book.scan ?? drafts.find((d) => d.job === edit.job);
+    if (!parent || parent.job !== edit.job || parent.review || parent.expires <= Date.now())
+      throw Error("Stale job");
+    if (edit.type === "partition") {
+      if (parent.split) throw Error("Already splitting");
+      parent.split = "pending";
+      return;
+    }
+    if (!parent.split) throw Error("Not splitting");
+    if (edit.type === "attempt") {
+      if (parent.split !== "pending" || parent.deviceOnly) throw Error("Already attempted");
+      parent.split = "attempted";
+      return;
+    }
+    const keep = drafts.filter((d) => d.job !== parent.job);
+    if (!edit.children.length || edit.children.length + keep.length > limit) throw Error("Full");
+    const ids = new Set([...existing, ...drafts, parent].map((v) => v.id));
+    const jobs = new Set([...drafts, parent].map((v) => v.job));
+    const added = edit.children.map((child) => {
+      if (ids.has(child.id) || jobs.has(child.job)) throw Error("Duplicate");
+      if (
+        child.split ||
+        child.review ||
+        child.initial ||
+        child.corrected ||
+        child.expires !== parent.expires ||
+        (parent.deviceOnly && !child.deviceOnly) ||
+        (child.vision && child.deviceOnly)
+      )
+        throw Error("Invalid child");
+      ids.add(child.id);
+      jobs.add(child.job);
+      return draftSchema.parse({ ...child, state: "waiting" });
+    });
+    // Single SQLCipher save with the ledger and every pending sibling.
+    book.batch = [...keep, ...added];
+    delete book.scan;
+    return;
+  }
   if (edit.type === "append") {
     if (book.scan || drafts.length >= limit) throw Error("Full");
     if (
@@ -101,6 +144,7 @@ export function editBatch(book: Book, edit: BatchEdit) {
     book.batch = drafts.filter((r) => r !== d);
     return;
   }
+  if (d.split) throw Error("Split required");
   if (edit.type === "uncheck") {
     if (d.state !== "checked") throw Error("Not checked");
     d.state = "review";
