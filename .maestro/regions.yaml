@@ -35,10 +35,30 @@ appId: jp.kaimemo.e2e
 - tapOn: この画像で枠を決める（送信なし）
 - scrollUntilVisible:
     element: AIでレシートを分割
+    centerElement: true
 - takeScreenshot: regions-consent
 - tapOn: AIでレシートを分割
-- tapOn: 戻る
+- extendedWaitUntil:
+    visible: 画像を送信して枠を検出
+    timeout: 10000
+- waitForAnimationToEnd
+- tapOn:
+    text: 送信をやめる
+    retryTapIfNoChange: true
+- extendedWaitUntil:
+    notVisible: 画像を送信して枠を検出
+    timeout: 10000
+- scrollUntilVisible:
+    direction: UP
+    element: 検出を取り消しました。画像は送信していません。
+- scrollUntilVisible:
+    element: AIでレシートを分割
+    centerElement: true
 - tapOn: AIでレシートを分割
+- extendedWaitUntil:
+    visible: 画像を送信して枠を検出
+    timeout: 10000
+- waitForAnimationToEnd
 - tapOn: 画像を送信して枠を検出
 - extendedWaitUntil:
     visible: "分割範囲 ・ 3枚.*"
