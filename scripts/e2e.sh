@@ -199,6 +199,7 @@ if [[ $mode == manual ]];then
    run_flow owner-update
    adb shell am instrument -w jp.kaimemo.manual/jp.kaimemo.device.PdfChecks | tee pdf-checks.txt
    grep -q "isolated-no-internet invalid oversized six-pages deadline recovered-page-3" pdf-checks.txt
+   grep -q "upright rotated transpose redaction own-markers-only" pdf-checks.txt
    gzip -dc "$project/fixtures/Dense.pdf.gz" > "$state/Flyer.pdf"
    stat -c %s "$state/Flyer.pdf" | tee flyer-bytes.txt
    (( $(cat flyer-bytes.txt) > 7200000 && $(cat flyer-bytes.txt) <= 8388608 ))
@@ -385,11 +386,11 @@ if [[ $mode == e2e ]]; then
  adb shell pkill -INT screenrecord || true
  sleep 2
  adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
- adb push "$project/fixtures/Trio.jpg" /sdcard/Download/Trio.jpg
+ adb push "$project/fixtures/trio/Trio.jpg" /sdcard/Download/Trio.jpg
  adb shell touch /sdcard/Download/Trio.jpg
  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/Trio.jpg
  run_flow regions
- for name in preview consent three crops drafts text results edit;do test -s "regions-$name.png";done
+ for name in preview consent three corners crops drafts text results edit;do test -s "regions-$name.png";done
  grep -Eo 'POST /v1/families/[0-9a-f-]+/luna [0-9]{3}' "$state/worker.log" | awk '{print "luna", $3}' > regions-status.txt
  # Seven earlier successes + one detection + three separate, approved extractions.
  test "$(grep -cx 'luna 200' regions-status.txt)" = 11

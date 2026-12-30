@@ -10,9 +10,10 @@ import {
   useWindowDimensions,
   type GestureResponderEvent,
 } from "react-native";
+import Svg, { Polygon, Circle } from "react-native-svg";
 import { requireNativeModule } from "expo";
 import * as Crypto from "expo-crypto";
-import { type Region, type Scan, checkedRegions, detection } from "@kaimemo/contracts";
+import { corners, type Region, type Scan, checkedRegions, detection } from "@kaimemo/contracts";
 import { imageId } from "@kaimemo/domain";
 import { Photo } from "./Photo";
 import { api, Denied, Reauthenticate } from "./session";
@@ -56,6 +57,9 @@ export function Regions({
   const [message, notify] = useState("");
   const [working, status] = useState("");
   const [drawing, draw] = useState<number>();
+  const [thumbs, preview] = useState<string[]>([]);
+  const [zoom, enlarge] = useState<string>();
+  const [manual, setManual] = useState(false);
   const [drag, move] = useState<Region>();
   const start = useRef([0, 0]);
   const alive = useRef(true),
@@ -66,6 +70,35 @@ export function Regions({
     },
     [],
   );
+  useEffect(() => {
+    let active = true;
+    preview([]);
+    if (!sheet || !boxes.length) return;
+    let parts: number[][];
+    try {
+      parts = checkedRegions(
+        { count: boxes.length, boxes, uncertain: false },
+        sheet.width,
+        sheet.height,
+      );
+    } catch {
+      return;
+    }
+    async function prepare(png: string) {
+      const images: string[] = [];
+      for (const part of parts) {
+        if (!active) return;
+        images.push((await device.receiptRegion(png, part, true)).image);
+      }
+      if (active) preview(images);
+    }
+    prepare(sheet.png).catch(() => {
+      if (active) notify("画像を作れません。範囲を確認してください。");
+    });
+    return () => {
+      active = false;
+    };
+  }, [sheet, boxes]);
   const { width, height } = useWindowDimensions();
   const clock = () => Date.now() + 30000 < Math.min(until, scan.expires);
   const enabled = !local && !!family && clock() && scan.split === "pending";
@@ -115,7 +148,7 @@ export function Regions({
       if (alive.current)
         notify(
           title === "枠を検出中…"
-            ? "検出結果を確認できません。料金が発生した可能性があります。再送せず手動で囲んでください。"
+            ? "重なりや通信エラーなどで検出結果を確認できません。料金が発生した可能性があります。再送せず手動で囲んでください。"
             : "重複、期限、枠の大きさ、空き容量を確認してください。分割は保存されていません。",
         );
     } finally {
@@ -186,22 +219,30 @@ export function Regions({
   function area(e: GestureResponderEvent) {
     const [x, y] = point(e),
       [a, b] = start.current;
-    return {
-      left: Math.min(x, a),
-      top: Math.min(y, b),
-      right: Math.max(x, a),
-      bottom: Math.max(y, b),
-    };
+    const current = drawing === undefined ? undefined : boxes[drawing];
+    if (current && !manual) {
+      const dist = (p: { x: number; y: number }) => Math.hypot((p.x - a) * w, (p.y - b) * h);
+      const key = (["tl", "tr", "br", "bl"] as const)
+        .slice()
+        .sort((l, r) => dist(current[l]) - dist(current[r]))[0];
+      return { ...current, [key]: { x, y } };
+    }
+    const l = Math.min(x, a),
+      t = Math.min(y, b),
+      r = Math.max(x, a),
+      d = Math.max(y, b);
+    return { tl: { x: l, y: t }, tr: { x: r, y: t }, br: { x: r, y: d }, bl: { x: l, y: d } };
   }
   function canvas(editing: boolean) {
-    const list = boxes.filter((_, i) => !editing || i !== drawing);
-    if (editing && drag) list.push(drag);
+    const list = boxes.slice();
+    if (editing && drawing !== undefined && drag) list[drawing] = drag;
     return (
       <View
         style={{ width: w, height: h, alignSelf: "center" }}
         accessible
         accessibilityLabel={editing ? "範囲を指で囲む" : "分割する写真"}
         onStartShouldSetResponder={() => editing}
+        onResponderTerminationRequest={() => false}
         onResponderGrant={(e) => {
           start.current = point(e);
         }}
@@ -214,6 +255,7 @@ export function Regions({
           try {
             checkedRegions({ count: 1, uncertain: false, boxes: [box] }, sheet.width, sheet.height);
           } catch {
+            Alert.alert("四隅の順序・大きさを確認してください");
             return;
           }
           const next = boxes.slice();
@@ -227,32 +269,49 @@ export function Regions({
         <View pointerEvents="none">
           <Image source={{ uri }} style={{ width: w, height: h }} />
         </View>
-        {list.map((b, i) => (
-          <View
-            pointerEvents="none"
-            key={JSON.stringify(b)}
-            style={{
-              position: "absolute",
-              left: (w * b.left) / 1000,
-              top: (h * b.top) / 1000,
-              width: (w * (b.right - b.left)) / 1000,
-              height: (h * (b.bottom - b.top)) / 1000,
-              borderWidth: 2,
-              borderColor: "#1957BF",
-            }}
-          >
+        <View pointerEvents="none" style={{ position: "absolute", top: 0, left: 0 }}>
+          <Svg width={w} height={h}>
+            {list.map((b) => (
+              <Polygon
+                key={JSON.stringify(b)}
+                points={corners(b)
+                  .map((p) => [(w * p.x) / 1000, (h * p.y) / 1000].join(","))
+                  .join(" ")}
+                fill="transparent"
+                stroke="#1957BF"
+                strokeWidth={2}
+              />
+            ))}
+            {editing &&
+              drawing !== undefined &&
+              list[drawing] &&
+              corners(list[drawing]).map((p) => (
+                <Circle
+                  key={JSON.stringify(p)}
+                  cx={(w * p.x) / 1000}
+                  cy={(h * p.y) / 1000}
+                  r={7}
+                  fill="#FFE589"
+                  stroke="#132848"
+                />
+              ))}
+          </Svg>
+          {list.map((b, i) => (
             <Text
+              key={JSON.stringify(b)}
               style={{
-                alignSelf: "flex-start",
-                backgroundColor: "#1957BF",
+                position: "absolute",
+                left: Math.min(w - 24, (w * b.tl.x) / 1000),
+                top: Math.min(h - 24, (h * b.tl.y) / 1000),
                 color: "white",
+                backgroundColor: "#1957BF",
                 padding: 3,
               }}
             >
               {i + 1}
             </Text>
-          </View>
-        ))}
+          ))}
+        </View>
       </View>
     );
   }
@@ -288,8 +347,8 @@ export function Regions({
                 !result.count
                   ? "枠が見つかりません。手で追加してください。"
                   : result.uncertain
-                    ? "検出が不確かです。枠と枚数を修正してください。"
-                    : "AI の候補です。写真と枚数・四辺を照合してください。",
+                    ? "検出が不確かです。紙が重なり合計が見えない場合は撮り直してください。"
+                    : "AI の候補には見落としがあります。枚数・四辺・合計を照合してください。",
               );
             }),
         },
@@ -300,7 +359,7 @@ export function Regions({
     if (!sheet) return;
     Alert.alert(
       boxes.length + "枚すべての範囲を確認しましたか？",
-      "元の下書きをこの枠の画像に置き換えます。ここでは送信・購入登録しません。",
+      "全ての紙が1枚ずつ入り、合計が見えることを確認してください。元の下書きを置き換えます。ここでは送信・購入登録しません。",
       [
         { text: "戻る" },
         {
@@ -314,6 +373,7 @@ export function Regions({
                 status(i + 1 + " / " + parts.length + " 枚目を準備中…");
                 const vision = !deviceOnly && !!scan.vision;
                 const { image, raw } = await device.receiptRegion(sheet.png, rect, vision);
+                if (image !== thumbs[i]) throw Error("Preview changed");
                 const id = imageId(
                   await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, image),
                 );
@@ -364,7 +424,14 @@ export function Regions({
             ? "検出の送信手続き済み。再送はできません。枠を手で追加してください。"
             : "AI 分割は利用停止中です。",
         )}
-      {boxes.length < 10 && btn("手動で枠を追加", () => draw(boxes.length))}
+      {label(
+        "実際の枚数と見比べ、合計や端が隠れていたら紙を離して撮り直してください。枠の外は白くなります。",
+      )}
+      {boxes.length < 10 &&
+        btn("手動で枠を追加", () => {
+          setManual(true);
+          draw(boxes.length);
+        })}
       {btn("切り抜き・黒塗りに戻る", () => {
         setSheet(undefined);
         setBoxes([]);
@@ -375,11 +442,6 @@ export function Regions({
       {!valid && label("枠が重なるか小さすぎます。囲み直してください。")}
       {!canFit && label("残り" + available + "枚です。一覧の別の下書きを先に整理してください。")}
       {boxes.map((b, i) => {
-        const scale = Math.min(
-          140 / (b.right - b.left),
-          ((165 / (b.bottom - b.top)) * sheet.width) / sheet.height,
-        );
-        const v = (scale * sheet.height) / sheet.width;
         return (
           <View
             key={JSON.stringify(b)}
@@ -391,32 +453,30 @@ export function Regions({
               backgroundColor: "white",
             }}
           >
-            <View
-              style={{
-                width: scale * (b.right - b.left),
-                height: v * (b.bottom - b.top),
-                overflow: "hidden",
-              }}
-            >
-              <Image
-                accessibilityLabel={i + 1 + "枚目の範囲"}
-                source={{ uri }}
-                style={{
-                  width: 1000 * scale,
-                  height: 1000 * v,
-                  left: -scale * b.left,
-                  top: -v * b.top,
-                }}
-              />
-            </View>
+            {thumbs[i] && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={i + 1 + "枚目を拡大"}
+                onPress={() => enlarge(thumbs[i])}
+              >
+                <Image
+                  source={{ uri: "data:image/jpeg;base64," + thumbs[i] }}
+                  resizeMode="contain"
+                  style={{ width: Math.min(128, width * 0.3), height: 164 }}
+                />
+              </Pressable>
+            )}
             <View style={{ flex: 1, gap: 6 }}>
-              {btn(i + 1 + "枚目を囲み直す", () => draw(i))}
+              {btn(i + 1 + "枚目を囲み直す", () => {
+                setManual(false);
+                draw(i);
+              })}
               {btn(i + 1 + "枚目の枠を外す", () => setBoxes(boxes.filter((_, n) => i !== n)))}
             </View>
           </View>
         );
       })}
-      {!!boxes.length && valid && canFit && (
+      {!!boxes.length && thumbs.length === boxes.length && valid && canFit && (
         <>
           {label(
             "全" +
@@ -439,25 +499,42 @@ export function Regions({
         </>
       )}
       {cancel}
+      <Modal visible={!!zoom} onRequestClose={() => enlarge(undefined)}>
+        <ScrollView>
+          <ScrollView horizontal>
+            {zoom && (
+              <Image
+                source={{ uri: "data:image/jpeg;base64," + zoom }}
+                resizeMode="contain"
+                style={{ width: width * 2, height: height * 1.5 }}
+              />
+            )}
+          </ScrollView>
+        </ScrollView>
+        {btn("拡大を閉じる", () => enlarge(undefined))}
+      </Modal>
       <Modal visible={drawing !== undefined} onRequestClose={() => draw(undefined)}>
         <ScrollView
           style={{ backgroundColor: "#132848" }}
           contentContainerStyle={{ padding: 14, gap: 14 }}
-          scrollEnabled={false}
+          scrollEnabled={true}
         >
-          {label("1枚分の対角を指でなぞります。各辺64画素以上、面積1%以上が必要です。")}
+          {label(
+            manual
+              ? "長方形の対角を指でなぞってください。追加後に四隅を動かせます。"
+              : "黄色の角を1つずつドラッグします。指を離すと反映します。",
+          )}
           {canvas(true)}
           {drawing !== undefined &&
             boxes[drawing] &&
             btn("枠を少し小さくする", () => {
               const b = boxes[drawing];
               const next = boxes.slice();
-              next[drawing] = {
-                left: b.left + 4,
-                right: b.right - 4,
-                top: b.top + 4,
-                bottom: b.bottom - 4,
-              };
+              const [tl, tr, br, bl] = corners(b).map((p) => ({
+                x: Math.round(p.x * 0.99 + 5),
+                y: Math.round(p.y * 0.99 + 5),
+              }));
+              next[drawing] = { tl, tr, br, bl };
               if (sheet) {
                 try {
                   checkedRegions(
@@ -475,6 +552,9 @@ export function Regions({
               notify("枠を縮めました。端が切れていないか確認してください。");
               top();
             })}
+          {drawing !== undefined &&
+            boxes[drawing] &&
+            btn(manual ? "四隅を動かす" : "長方形で囲み直す", () => setManual(!manual))}
           {btn("囲むのをやめる", () => {
             draw(undefined);
             move(undefined);

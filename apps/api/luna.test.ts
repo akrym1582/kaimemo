@@ -631,7 +631,9 @@ test("region request is isolated from extraction, validates output and never ret
   );
   assert.throws(() => submission.parse({ ...s, model: "other" }));
   assert.throws(() => submission.parse({ ...input, consent: "receipt-regions-v1" }));
-  const boxes = [{ left: 0, top: 0, right: 1000, bottom: 1000 }];
+  const boxes = [
+    { tl: { x: 0, y: 0 }, tr: { x: 1000, y: 0 }, br: { x: 1000, y: 1000 }, bl: { x: 0, y: 1000 } },
+  ];
   const good = { boxes, count: 1, uncertain: false };
   let n = 0;
   const send = (answer: unknown) =>

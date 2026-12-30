@@ -30,11 +30,11 @@ export const localLuna = lunaRoutes((env) =>
               ? {
                   count: 3,
                   uncertain: false,
-                  boxes: [0, 335, 670].map((left) => ({
-                    left,
-                    top: 0,
-                    right: left + 330,
-                    bottom: 1000,
+                  boxes: [0, 296, 592].map((x) => ({
+                    tl: { x: x + 144, y: 16 },
+                    tr: { x: x + 381, y: 106 },
+                    br: { x: x + 265, y: 984 },
+                    bl: { x: x + 28, y: 894 },
                   })),
                 }
               : req.text.format.name === "flyer"

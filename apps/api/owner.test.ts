@@ -405,7 +405,14 @@ test("owner entry: pre-upgrade pilot token, signed DPoP, D1 grant, text/image, b
       answer.choices[0].message.content = JSON.stringify({
         count: 1,
         uncertain: true,
-        boxes: [{ left: 0, top: 0, right: 1000, bottom: 1000 }],
+        boxes: [
+          {
+            tl: { x: 0, y: 0 },
+            tr: { x: 1000, y: 0 },
+            br: { x: 1000, y: 1000 },
+            bl: { x: 0, y: 1000 },
+          },
+        ],
       });
       return Response.json(answer);
     });

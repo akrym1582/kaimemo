@@ -48,6 +48,7 @@ appId: jp.kaimemo.e2e
     element: 2枚目を囲み直す
 - tapOn: 2枚目を囲み直す
 - assertVisible: 範囲を指で囲む
+- takeScreenshot: regions-corners
 - tapOn: 枠を少し小さくする
 - assertVisible: 枠を縮めました。端が切れていないか確認してください。
 - scrollUntilVisible:

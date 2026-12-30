@@ -1,14 +1,19 @@
 import { z } from "zod";
-
-// Coordinates are integer thousandths of the exact upright preview, not device pixels.
 const edge = z.int().min(0).max(1000);
-export const region = z.strictObject({ left: edge, top: edge, right: edge, bottom: edge });
+const point = z.strictObject({ x: edge, y: edge });
+type P = z.infer<typeof point>;
+export const region = z.strictObject({ tl: point, tr: point, br: point, bl: point });
 export type Region = z.infer<typeof region>;
+export const corners = (b: Region) => [b.tl, b.tr, b.br, b.bl];
 export const detection = z.strictObject({
   count: z.int().min(0).max(10),
   uncertain: z.boolean(),
   boxes: z.array(region).max(10),
 });
+const cross = (a: P, b: P, c: P) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+// Exact integer separating axes: a shared vertex or edge has no interior overlap.
+const apart = (a: P[], b: P[]) =>
+  a.some((p, i) => b.every((q) => cross(p, a[(i + 1) % 4], q) <= 0));
 export function checkedRegions(value: unknown, width: number, height: number) {
   const { count, boxes } = detection.parse(value);
   if (
@@ -21,19 +26,26 @@ export function checkedRegions(value: unknown, width: number, height: number) {
     width * height > 1200000
   )
     throw Error("Dimensions");
-  const pixels = boxes.map(({ left, top, right, bottom }) => {
-    const l = Math.floor((left * width) / 1000),
-      t = Math.floor((top * height) / 1000),
-      r = Math.ceil((right * width) / 1000),
-      b = Math.ceil((bottom * height) / 1000);
-    if ((right - left) * (bottom - top) < 10000 || r - l < 64 || b - t < 64)
-      throw Error("Tiny region");
-    return [l, t, r, b];
-  });
-  for (const [i, a] of boxes.entries())
-    for (const b of boxes.slice(i + 1)) {
-      if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
-        throw Error("Overlap");
+  const quads = boxes.map((b) => {
+    const { tl, tr, br, bl } = b;
+    if (tl.x >= tr.x || bl.x >= br.x || tl.y >= bl.y || tr.y >= br.y) throw Error("Corner order");
+    const points = corners(b);
+    const area2 = cross(tl, tr, br) + cross(tl, br, bl);
+    if (area2 < 20000) throw Error("Tiny area");
+    for (const [i, p] of points.entries()) {
+      const q = points[(i + 1) % 4];
+      const length = Math.hypot((q.x - p.x) * width, (q.y - p.y) * height);
+      if (
+        cross(p, q, points[(i + 2) % 4]) <= 0 ||
+        length < 64000 ||
+        area2 * width * height < 2 * 64000 * length
+      )
+        throw Error("Invalid edge");
     }
-  return pixels;
+    return points;
+  });
+  for (const [i, a] of quads.entries())
+    for (const b of quads.slice(i + 1)) if (!apart(a, b) && !apart(b, a)) throw Error("Overlap");
+  // No intermediate rounding. Android tests all four pixel corners at source resolution.
+  return quads.map((points) => points.flatMap((p) => [p.x, p.y]));
 }

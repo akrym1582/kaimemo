@@ -109,15 +109,8 @@ fun ModuleDefinitionBuilder.media(device: DeviceModule) {
     // Crop the exact EXIF-free masked PNG the user saw. No path or external URI.
     AsyncFunction("receiptRegion") Coroutine { png: String, bounds: List<Int>, vision: Boolean ->
       withContext(Dispatchers.IO) {
-        require(png.length <= 426668 && bounds.size == 4)
-        val source=decodeReceipt(android.util.Base64.decode(png,android.util.Base64.NO_WRAP))
-        val (l,t,r,b)=bounds
-        require(source.width*source.height<=1200000 && l>=0 && t>=0 && r<=source.width && b<=source.height && r-l>=64 && b-t>=64)
-        val crop=Bitmap.createBitmap(source,l,t,r-l,b-t)
-        try { recognize(crop,vision) } finally {
-          if(crop !== source) crop.recycle()
-          source.recycle()
-        }
+        val crop=maskedReceipt(png,bounds)
+        try { recognize(crop,vision) } finally { crop.recycle() }
       }
     }
     AsyncFunction("readPrepared") Coroutine { png: String ->

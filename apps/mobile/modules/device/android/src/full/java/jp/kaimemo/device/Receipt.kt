@@ -142,3 +142,41 @@ private fun pack(bmp: Bitmap,masks: List<android.graphics.Rect>):String? {
   if(output.size()>320000) return null
   return Base64.encodeToString(output.toByteArray(),Base64.NO_WRAP)
 }
+
+// A pixel is copied only if its entire unit square is inside every clockwise
+// half-plane. Evaluate the minimum cross product exactly (scale 1000, Long).
+internal fun maskedReceipt(png:String, bounds:List<Int>):Bitmap {
+  require(png.length<=426668 && bounds.size==8 && bounds.all {it in 0..1000})
+  val source=decodeReceipt(Base64.decode(png,Base64.NO_WRAP))
+  try {
+    val w=source.width
+    val h=source.height
+    require(w in 64..1280 && h in 64..1280 && w*h<=1200000)
+    val xs=LongArray(4){bounds[it*2].toLong()*w}
+    val ys=LongArray(4){bounds[it*2+1].toLong()*h}
+    val l=(xs.min()/1000).toInt()
+    val t=(ys.min()/1000).toInt()
+    val width=((xs.max()+999)/1000).toInt()-l
+    val height=((ys.max()+999)/1000).toInt()-t
+    require(width>=64 && height>=64)
+    val dx=LongArray(4){xs[(it+1)%4]-xs[it]}
+    val dy=LongArray(4){ys[(it+1)%4]-ys[it]}
+    for(i in 0..3){
+      val j=(i+1)%4
+      require(dx[i]*dy[j]>dy[i]*dx[j])
+    }
+    val pixels=IntArray(width*height)
+    source.getPixels(pixels,0,width,l,t,width,height)
+    for(y in 0 until height) for(x in 0 until width) {
+      for(i in 0..3) {
+        val px=(x+l+(if(dy[i]>0) 1 else 0))*1000L
+        val py=(y+t+(if(dx[i]<0) 1 else 0))*1000L
+        if(dx[i]*(py-ys[i])<dy[i]*(px-xs[i])){
+          pixels[y*width+x]=android.graphics.Color.WHITE
+          break
+        }
+      }
+    }
+    return Bitmap.createBitmap(pixels,width,height,Bitmap.Config.ARGB_8888)
+  } finally { source.recycle() }
+}

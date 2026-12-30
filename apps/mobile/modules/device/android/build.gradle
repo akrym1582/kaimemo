@@ -10,6 +10,7 @@ android {
   if (offlineMode) sourceSets.main.java.setSrcDirs(['src/offline/java'])
   sourceSets.main.java.srcDir(manualOnly ? 'src/manual/java' : 'src/full/java')
   if (System.getenv("EXPO_PUBLIC_MODE") == "upgrade") sourceSets.main.java.srcDir("src/upgrade/java")
+  if (System.getenv("EXPO_PUBLIC_MODE") == "upgrade") sourceSets.main.assets.srcDir(file("../../../../../fixtures/trio"))
   namespace "jp.kaimemo.device"
   defaultConfig {
     versionCode 1
