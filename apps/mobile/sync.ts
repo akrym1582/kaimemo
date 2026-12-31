@@ -1,12 +1,18 @@
 import { mode } from "./mode";
 import { samples } from "./samples";
 import { expire, confirmScan, updateScan, type EditScan } from "./scans";
-import { snapshot, type Operation, type ReceiptReview } from "@kaimemo/contracts";
+import {
+  familyNames,
+  nameResult,
+  snapshot,
+  type Operation,
+  type ReceiptReview,
+} from "@kaimemo/contracts";
 import { overlay } from "@kaimemo/domain";
 import { bookFile, purgeExcept } from "./database";
 import { recordNameCorrections } from "./product-names";
 import { drain, type Book } from "./outbox";
-import { api, identity, Conflict, Denied, Reauthenticate, forget } from "./session";
+import { api, identity, Conflict, Denied, Missing, Reauthenticate, forget } from "./session";
 
 // One writer per mounted ledger. Switching screens waits for the current operation.
 export function synchronizer(
@@ -50,12 +56,12 @@ export function synchronizer(
       } else if (edit && "removeItem" in edit) {
         if ((mode !== "demo" && mode !== "offline") || family) throw Error("Not a demo");
         book.rows = book.rows.filter((r) => r.value.kind !== "item" || r.id !== edit.removeItem);
-      } else if (edit) updateScan(book, edit);
+      } else if (edit) updateScan(book, edit, !!family);
       if (!family && mode === "offline" && book.queue.length) {
         book.rows = overlay(book.rows, book.queue);
         book.queue = [];
       }
-      if (job && change) confirmScan(book, change, job, finalReview);
+      if (job && change) confirmScan(book, change, job, finalReview, !!family);
       else if (change && finalReview)
         book.receiptNameHistory = recordNameCorrections(
           book.receiptNameHistory ?? [],
@@ -92,6 +98,27 @@ export function synchronizer(
       if (closed) return;
       book.rows = snapshot.parse(await api(`${root}/changes`));
       book.awaiting = false;
+      await file.save();
+
+      if (closed) return;
+      const path = `${root}/product-names`;
+      try {
+        if (book.nameEdits) {
+          const result = nameResult.parse(await api(path, "POST", book.nameEdits));
+          book.familyNames = result.dictionary;
+          book.nameStatus = result.status;
+          delete book.nameEdits;
+        } else {
+          book.familyNames = familyNames.parse(await api(path));
+          if (book.nameStatus === "offline") delete book.nameStatus;
+        }
+      } catch (error) {
+        // Older Workers can still sync the ledger. Never fall back to a shared
+        // cache once the authoritative route itself is known to be unavailable.
+        if (error instanceof Denied || error instanceof Reauthenticate) throw error;
+        if (error instanceof Missing) delete book.familyNames;
+        else book.nameStatus = "offline";
+      }
       await file.save();
       publish();
     } finally {

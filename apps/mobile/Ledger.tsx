@@ -29,6 +29,7 @@ import useSWR from "swr";
 import { manualOnly, mode, owner } from "./mode";
 import { Offers } from "./Offers";
 import type { Book } from "./outbox";
+import { visibleProductNames } from "./shared-product-names";
 import { displayedNames } from "./product-names";
 import { Receipt } from "./Receipt";
 import { receiptId, seedId } from "./samples";
@@ -651,7 +652,10 @@ export function Ledger({
                       rows={rows}
                       scan={book.scan}
                       batch={book.batch}
-                      productNames={book.productNames}
+                      productNames={visibleProductNames(book, !!family)}
+                      nameGeneration={book.familyNames?.generation}
+                      namesPending={book.nameEdits?.edits.length}
+                      namesStatus={book.nameStatus}
                       registered={(date) => {
                         select(date.slice(0, 7));
                         go("ホーム");

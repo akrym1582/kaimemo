@@ -46,23 +46,5 @@ appId: jp.kaimemo.e2e
     visible: 同期済み
     timeout: 25000
 - scrollUntilVisible:
-    element: ".*NorthMilk ×1.*320 円"
+    element: ".*PeerMilk ×1.*320 円"
 - takeScreenshot: names-applied-saved
-- tapOn: 画像・取込
-- scrollUntilVisible:
-    element: 覚えた商品名
-    centerElement: true
-- tapOn: 覚えた商品名
-- scrollUntilVisible:
-    element: この補正を解除
-    centerElement: true
-- tapOn: この補正を解除
-- extendedWaitUntil:
-    visible: 解除
-    timeout: 10000
-- tapOn: 解除
-- extendedWaitUntil:
-    visible: 一致する補正名はありません
-    timeout: 10000
-- takeScreenshot: names-removed
-- stopApp

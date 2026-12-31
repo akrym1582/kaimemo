@@ -398,6 +398,7 @@ if [[ $mode == e2e ]]; then
  sleep 2
  adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
  run_flow names-train
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/product-name-peer.mjs" learn > name-peer.txt
  NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" product-name >> ledger.txt
  for phase in other repeat; do
    adb push "$project/fixtures/names/Name-$phase.png" "/sdcard/Download/Name-$phase.png"
@@ -408,7 +409,13 @@ if [[ $mode == e2e ]]; then
    run_flow "names-$phase"
  done
  NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" applied-name >> ledger.txt
- for name in opt-in saved other-shop suggestion applied applied-saved removed; do test -s "names-$name.png"; done
+ adb reverse --remove tcp:8787
+ run_flow names-forget-offline
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/product-name-peer.mjs" offline >> name-peer.txt
+ adb reverse tcp:8787 tcp:8787
+ run_flow names-forget-online
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/product-name-peer.mjs" deleted >> name-peer.txt
+ for name in opt-in saved other-shop suggestion applied applied-saved removed-offline removed; do test -s "names-$name.png"; done
  test "$(grep -cE "POST /v1/families/[0-9a-f-]+/luna 200 " "$state/worker.log")" = 13
  # The emulator was booted with adb root. Inspect only the synthetic DB header.
  adb exec-out "head -c 16 /data/data/$app/files/SQLite/*.db" | node -e '

@@ -186,7 +186,7 @@ if (process.argv[2] === "receipt") {
   );
   assert.doesNotMatch(
     JSON.stringify(saved),
-    /NorthMilk|rememberAt|appliedAt|sourceName|receiptNameHistory|productNames/,
+    /NorthMilk|PeerMilk|rememberAt|appliedAt|sourceName|receiptNameHistory|productNames/,
   );
   const offer = {
     ...blank,

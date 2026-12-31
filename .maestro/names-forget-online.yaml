@@ -1,0 +1,12 @@
+appId: jp.kaimemo.e2e
+---
+- scrollUntilVisible:
+    element: 辞書を同期する
+    centerElement: true
+- tapOn: 辞書を同期する
+- extendedWaitUntil:
+    notVisible: "辞書の未送信変更 ・ 1件"
+    timeout: 25000
+- assertVisible: 一致する補正名はありません
+- takeScreenshot: names-removed
+- stopApp

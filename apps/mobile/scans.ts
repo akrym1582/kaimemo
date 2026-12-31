@@ -7,26 +7,22 @@ import type {
   ProductName,
   ReceiptReview,
 } from "../../packages/contracts/index.ts";
-import {
-  forgetProductName,
-  learnProductNames,
-  recordNameCorrections,
-  reviewWithSources,
-} from "./product-names.ts";
+import { forgetProductName, recordNameCorrections, reviewWithSources } from "./product-names.ts";
+import { enqueueNameEdit, saveProductNames } from "./shared-product-names.ts";
 import type { Book } from "./outbox.ts";
 
 export type EditScan =
   | { type: "batch"; edit: BatchEdit }
   | FlyerEdit
-  | { type: "forgetProductName"; row: Pick<ProductName, "shop" | "source"> }
+  | { type: "forgetProductName"; row: Pick<ProductName, "shop" | "source">; generation?: number }
   | { type: "erase"; id: string }
   | { type: "new"; scan: Scan }
   | { type: "discard"; job: string }
   | { type: "result"; job: string; review: Candidate }
   | { type: "edit"; job: string; review: ReceiptReview }
   | { type: "retry"; job: string; next: string; corrected?: string; preparedText?: string };
-export function updateScan(book: Book, edit: EditScan) {
-  if (edit.type === "batch") return editBatch(book, edit.edit);
+export function updateScan(book: Book, edit: EditScan, shared = false) {
+  if (edit.type === "batch") return editBatch(book, edit.edit, shared);
   if (
     edit.type === "listings" ||
     edit.type === "import" ||
@@ -35,7 +31,11 @@ export function updateScan(book: Book, edit: EditScan) {
   )
     return editFlyer(book, edit);
   if (edit.type === "forgetProductName") {
-    book.productNames = forgetProductName(book.productNames ?? [], edit.row);
+    if (shared) {
+      if (edit.generation === undefined) throw Error("Dictionary unavailable");
+      const { shop, source } = edit.row;
+      enqueueNameEdit(book, edit.generation, { type: "forget", entry: { shop, source } });
+    } else book.productNames = forgetProductName(book.productNames ?? [], edit.row);
     return;
   }
   if (edit.type === "erase") {
@@ -77,7 +77,13 @@ export function updateScan(book: Book, edit: EditScan) {
     review: edit.type === "result" ? reviewWithSources(edit.review) : edit.review,
   };
 }
-export function confirmScan(book: Book, op: Operation, job: string, finalReview?: ReceiptReview) {
+export function confirmScan(
+  book: Book,
+  op: Operation,
+  job: string,
+  finalReview?: ReceiptReview,
+  shared = false,
+) {
   if (
     !book.scan?.review ||
     book.scan.job !== job ||
@@ -89,7 +95,7 @@ export function confirmScan(book: Book, op: Operation, job: string, finalReview?
   )
     throw Error("Unavailable");
   const confirmed = finalReview ?? book.scan.review;
-  book.productNames = learnProductNames(book.productNames ?? [], confirmed);
+  saveProductNames(book, confirmed, shared);
   book.receiptNameHistory = recordNameCorrections(
     book.receiptNameHistory ?? [],
     op.id,

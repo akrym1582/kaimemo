@@ -634,3 +634,67 @@ test("Luna • authenticated D1 reservation, replay, quota race and policy expir
   await a.call(path, "POST", { ...body, job: randomUUID() }, 409);
   assert.equal(query("SELECT count(*) n FROM luna_usage")[0].n, 2);
 });
+
+test("family dictionary: membership, concurrent learns, offline replay after removal, and ledger compatibility", async () => {
+  const [a, b, c] = await Promise.all([device(), device(), device()]);
+  await a.login("A");
+  await b.login("B");
+  await c.login("C");
+  const { id } = await a.call("/v1/families", "POST", { name: "Dictionary test" });
+  const other = (await c.call("/v1/families", "POST", { name: "Another family" })).id;
+  const root = `/v1/families/${id}`;
+  const path = `${root}/product-names`;
+  await b.call("/v1/accept", "POST", await a.call(`${root}/invite`, "POST"));
+  const purchase = {
+    id: randomUUID(),
+    op: randomUUID(),
+    base: 0,
+    value: { kind: "item", name: "Keep", quantity: 1, done: false },
+  };
+  await a.call(`${root}/operations`, "POST", purchase);
+  assert.deepEqual(await b.call(path), { generation: 0, entries: [] });
+  const entry = {
+    shop: "星空スーパー 東店",
+    source: "ミルク B2",
+    unit: "ml",
+    size: 1000,
+    display: "星の牛乳",
+  };
+  const learn = (generation, display = entry.display) => ({
+    generation,
+    edits: [{ type: "learn", entry: { ...entry, display } }],
+  });
+  const remove = (generation) => ({
+    generation,
+    edits: [{ type: "forget", entry: { shop: entry.shop, source: entry.source } }],
+  });
+  await c.call(path, "GET", undefined, 403);
+  await c.call(path, "POST", learn(0), 403);
+  await b.call(path, "POST", { ...learn(0), photo: "forbidden" }, 400);
+  await b.call(path, "POST", learn(0));
+  assert.deepEqual(await a.call(path), { generation: 0, entries: [entry] });
+  await Promise.all([a.call(path, "POST", learn(0, "別の牛乳")), b.call(path, "POST", learn(0))]);
+  assert.deepEqual((await a.call(path)).entries, [{ ...entry, display: null }]);
+  assert.deepEqual(await b.call(path, "POST", remove(0)), {
+    status: "updated",
+    dictionary: { generation: 1, entries: [] },
+  });
+  assert.equal((await a.call(path, "POST", learn(0))).status, "stale");
+  assert.deepEqual(await b.call(path), { generation: 1, entries: [] });
+  assert.deepEqual(await c.call(`/v1/families/${other}/product-names`), {
+    generation: 0,
+    entries: [],
+  });
+  await b.call(path, "POST", learn(1));
+  assert.equal((await a.call(path, "POST", remove(0))).status, "stale");
+  assert.deepEqual((await a.call(path)).entries, [entry]);
+  assert.deepEqual(await b.call(`${root}/changes`), [
+    { id: purchase.id, version: 1, value: purchase.value },
+  ]);
+  await a.call(`${root}/members/${b.tokens.sub}`, "DELETE");
+  await b.call(path, "GET", undefined, 403);
+  await b.call(path, "POST", learn(1), 403);
+  await a.call(`${root}/remove`, "DELETE");
+  await a.call(path, "GET", undefined, 403);
+  await c.call(`/v1/families/${other}/remove`, "DELETE");
+});

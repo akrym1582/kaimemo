@@ -8,12 +8,8 @@ import {
 } from "../../packages/contracts/index.ts";
 import { amount, productKey, overlay } from "../../packages/domain/index.ts";
 import { calculate } from "../../packages/domain/receipt.ts";
-import {
-  learnProductNames,
-  recordNameCorrections,
-  receiptWireLines,
-  reviewWithSources,
-} from "./product-names.ts";
+import { recordNameCorrections, receiptWireLines, reviewWithSources } from "./product-names.ts";
+import { saveProductNames } from "./shared-product-names.ts";
 import { z } from "zod";
 import type { Book } from "./outbox.ts";
 
@@ -48,7 +44,7 @@ export function verified(v: ReceiptReview) {
   });
 }
 
-export function editBatch(book: Book, edit: BatchEdit) {
+export function editBatch(book: Book, edit: BatchEdit, shared = false) {
   const drafts = book.batch ?? [];
   const existing = [...book.rows, ...book.queue, ...book.conflicts];
   if (edit.type === "partition" || edit.type === "attempt" || edit.type === "divide") {
@@ -138,7 +134,7 @@ export function editBatch(book: Book, edit: BatchEdit) {
       }));
     for (const d of drafts)
       if (edit.jobs.includes(d.job) && d.review) {
-        book.productNames = learnProductNames(book.productNames ?? [], d.review);
+        saveProductNames(book, d.review, shared);
         book.receiptNameHistory = recordNameCorrections(
           book.receiptNameHistory ?? [],
           d.id,

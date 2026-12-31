@@ -1,5 +1,7 @@
 import {
   productNames,
+  mergeProductName,
+  samePrint,
   type ProductName,
   type Candidate,
   type Row,
@@ -9,53 +11,39 @@ import {
   receiptNameHistory,
 } from "../../packages/contracts/index.ts";
 
-type Printed = Pick<ProductName, "shop" | "source" | "unit" | "size">;
+export {
+  printedKey,
+  printId,
+  samePrint,
+  findProductName,
+  forgetProductName,
+} from "../../packages/contracts/index.ts";
 
-// Fold width and spacing only. Keep punctuation, case, numbers and variant labels.
-export function printedKey(value: string) {
-  return value
-    .replace(/[\uFF01-\uFF5E\uFF61-\uFF9F]+/g, (width) => width.normalize("NFKC"))
-    .trim()
-    .replace(/[ \u3000]+/g, " ");
-}
-export const samePrint = (a: string, b: string) => printedKey(a) === printedKey(b);
-export const printId = (shop: string, source: string) =>
-  JSON.stringify([printedKey(shop), printedKey(source)]);
-
-export function findProductName(dict: ProductName[], source: Printed) {
-  const id = printId(source.shop, source.source);
-  const entry = dict.find((e) => printId(e.shop, e.source) === id);
-  if (!entry) return undefined;
-  if (entry.unit !== source.unit || entry.size !== source.size) return { ...entry, display: null };
-  return entry;
-}
-export function forgetProductName(dict: ProductName[], row: Pick<ProductName, "shop" | "source">) {
-  const id = printId(row.shop, row.source);
-  return dict.filter((e) => printId(e.shop, e.source) !== id);
-}
-export function learnProductNames(dict: ProductName[], review: ReceiptReview) {
-  let next = dict;
-  for (const line of review.lines) {
-    const { sourceName, rememberAt, name, unit, size } = line;
+export function proposals(review: ReceiptReview, generation?: number) {
+  return review.lines.flatMap((line) => {
+    const { sourceName, rememberAt, name, unit, size, rememberGeneration } = line;
     if (
       !sourceName ||
       !rememberAt ||
+      rememberGeneration !== generation ||
       !samePrint(rememberAt, review.shop) ||
       samePrint(name, sourceName)
     )
-      continue;
-    const entry = { shop: review.shop, source: sourceName, unit, size, display: name };
-    if (!productNames.element.safeParse(entry).success) continue;
-    const prior = findProductName(next, entry);
-    // Conflicting names or specs suppress suggestions until the user removes the rule.
+      return [];
     const repeated =
       review.lines.filter((l) => samePrint(l.sourceName ?? l.name, sourceName)).length > 1;
-    next = [
-      { ...entry, display: repeated || (prior && prior.display !== name) ? null : name },
-      ...forgetProductName(next, entry),
-    ].slice(0, 300);
-  }
-  return next;
+    const entry = productNames.element.safeParse({
+      shop: review.shop,
+      source: sourceName,
+      unit,
+      size,
+      display: repeated ? null : name,
+    });
+    return entry.success ? [entry.data] : [];
+  });
+}
+export function learnProductNames(dict: ProductName[], review: ReceiptReview) {
+  return proposals(review).reduce((entries, proposal) => mergeProductName(entries, proposal), dict);
 }
 
 export function reviewWithSources(candidate: Candidate): ReceiptReview {
@@ -70,7 +58,7 @@ export function changePrintShop(review: ReceiptReview, shop: string): ReceiptRev
     ...review,
     shop,
     lines: review.lines.map((line) => {
-      const { rememberAt, appliedAt, displayOnly, ...other } = line;
+      const { rememberAt, rememberGeneration, appliedAt, displayOnly, ...other } = line;
       return {
         ...other,
         name: displayOnly || appliedAt ? (line.sourceName ?? line.name) : line.name,
@@ -123,7 +111,7 @@ export function displayedNames(row: Row, history: ReceiptNameHistory | undefined
 
 export function receiptWireLines(lines: ReceiptReviewLine[], values: number[]) {
   const details = lines.map((line) => {
-    const { sourceName, rememberAt, appliedAt, displayOnly, ...fields } = line;
+    const { sourceName, rememberAt, rememberGeneration, appliedAt, displayOnly, ...fields } = line;
     return { ...fields, name: sourceIdentity(line) };
   });
   return {

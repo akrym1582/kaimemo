@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { receiptNameHistory, productNames, operation } from "../../packages/contracts/index.ts";
+import {
+  applyNameEdits,
+  nameEdits,
+  receiptNameHistory,
+  productNames,
+  operation,
+} from "../../packages/contracts/index.ts";
 import {
   changePrintShop,
   findProductName,
@@ -11,6 +17,7 @@ import {
 import { editBatch, verified } from "./batch.ts";
 import { confirmScan, updateScan } from "./scans.ts";
 import type { Book } from "./outbox.ts";
+import { enqueueNameEdit, saveProductNames, visibleProductNames } from "./shared-product-names.ts";
 
 const printed = "ﾐﾙｸ B2";
 const shop = "星空スーパー 東店";
@@ -117,4 +124,35 @@ test("exact branch and label, different numeric codes/specs and ambiguous names 
   };
   assert.equal(changePrintShop(applied, "星空スーパー 西店").lines[0].name, printed);
   assert.equal(learnProductNames([], reviewWithSources(first)).length, 0);
+});
+
+test("shared edits use the generation observed at confirmation and stay separate from offline receipts", () => {
+  const d = book();
+  d.familyNames = { generation: 3, entries: [] };
+  const attested = { ...corrected, lines: [{ ...corrected.lines[0], rememberGeneration: 3 }] };
+  saveProductNames(d, attested, true);
+  const pending = JSON.parse(JSON.stringify(d.nameEdits));
+  assert.deepEqual(pending, {
+    generation: 3,
+    edits: [
+      { type: "learn", entry: { ...spec, source: printed, display: corrected.lines[0].name } },
+    ],
+  });
+  assert.deepEqual(visibleProductNames(d, true), []);
+  const learned = applyNameEdits(d.familyNames, nameEdits.parse(pending));
+  assert.equal(learned.status, "updated");
+  delete d.nameEdits;
+  d.familyNames = learned.dictionary;
+  assert.equal(visibleProductNames(d, true)[0].display, corrected.lines[0].name);
+  const entry = { source: printed, shop };
+  enqueueNameEdit(d, 3, { type: "forget", entry });
+  assert.deepEqual(visibleProductNames(d, true), []);
+  const removed = applyNameEdits(d.familyNames, d.nameEdits!);
+  assert.deepEqual(removed, { status: "updated", dictionary: { generation: 4, entries: [] } });
+  assert.equal(applyNameEdits(removed.dictionary, nameEdits.parse(pending)).status, "stale");
+  d.familyNames = removed.dictionary;
+  delete d.nameEdits;
+  saveProductNames(d, attested, true);
+  assert.equal(d.nameEdits, undefined);
+  assert.equal(d.nameStatus, "stale");
 });

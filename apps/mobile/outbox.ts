@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import type {
   Operation,
   Row,
@@ -5,11 +6,17 @@ import type {
   Flyer,
   ProductName,
   ReceiptNameHistory,
+  FamilyNames,
+  NameResult,
+  nameEdits,
 } from "../../packages/contracts/index.ts";
 import { overlay } from "../../packages/domain/index.ts";
 
 export type Book = {
   productNames?: ProductName[];
+  familyNames?: FamilyNames;
+  nameEdits?: z.infer<typeof nameEdits>;
+  nameStatus?: NameResult["status"] | "offline";
   receiptNameHistory?: ReceiptNameHistory[];
   flyer?: Flyer;
   source?: string;

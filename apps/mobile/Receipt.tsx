@@ -13,6 +13,7 @@ import {
   type ReceiptReview,
   type ReceiptReviewLine,
   type ProductName,
+  type NameResult,
   type ReceiptNameHistory,
   receiptReview,
   type Scan,
@@ -60,6 +61,9 @@ const device = requireNativeModule<{
 type Props = {
   existing?: Row;
   productNames?: ProductName[];
+  nameGeneration?: number;
+  namesPending?: number;
+  namesStatus?: NameResult["status"] | "offline";
   previousNames?: ReceiptNameHistory;
   family: string | null;
   splitUntil?: number;
@@ -142,6 +146,9 @@ export function Receipt(props: Props) {
 function Reader({
   family,
   productNames = [],
+  nameGeneration,
+  namesPending,
+  namesStatus,
   previousNames,
   splitUntil,
   capacity = limit,
@@ -513,6 +520,7 @@ function Reader({
     );
   }
   const namesAvailable = !demo && !existing;
+  const canRemember = namesAvailable && (!family || nameGeneration !== undefined);
   function deleteName(item: ProductName) {
     Alert.alert(
       "補正名を解除しますか？",
@@ -521,7 +529,11 @@ function Reader({
         { text: "戻る" },
         {
           text: "解除",
-          onPress: () => guard("解除中…", () => persist({ type: "forgetProductName", row: item })),
+          onPress: () =>
+            guard("解除中…", async () => {
+              await persist({ type: "forgetProductName", row: item, generation: nameGeneration });
+              if (family) refresh();
+            }),
         },
       ],
     );
@@ -534,8 +546,20 @@ function Reader({
       <>
         {note("覚えた商品名", true)}
         {note(
-          "この端末の選択中の家族で使います。間違った補正は解除して、次のレシートで覚え直せます。",
+          family
+            ? "この家族の端末で共有します。間違った補正は解除して、次のレシートで覚え直せます。"
+            : "この端末で使います。間違った補正は解除して、次のレシートで覚え直せます。",
         )}
+        {family &&
+          nameGeneration === undefined &&
+          notice("家族の辞書に接続できていません。同期してから使えます。")}
+        {!!namesPending && note(`辞書の未送信変更 ・ ${namesPending}件`)}
+        {namesStatus === "offline" && notice("辞書の同期に失敗しました。次の接続でやり直せます。")}
+        {namesStatus === "stale" &&
+          notice("別の端末で補正が解除されました。辞書を確認してから変更し直してください。")}
+        {namesStatus === "full" &&
+          notice("辞書または未送信変更が上限です。同期または不要な補正の解除をしてください。")}
+        {family && button("辞書を同期する", refresh)}
         {input("店舗名・商品名で検索", nameSearch, searchNames, "product-name-search")}
         {error && notice(error)}
         {button("取込に戻る", () => manageNames(false))}
@@ -1189,7 +1213,7 @@ function Reader({
                     edit.lines.filter((x) => samePrint(x.sourceName ?? x.name, sourceName))
                       .length === 1;
                   const rule =
-                    namesAvailable &&
+                    canRemember &&
                     scan &&
                     oneSource &&
                     l.sourceName &&
@@ -1221,13 +1245,18 @@ function Reader({
                   const rememberName = () =>
                     Alert.alert(
                       "この店舗の補正名を覚えますか？",
-                      `${edit.shop} ／ ${sourceName} → ${l.name}。印字の表記と支店を確認してください。この購入を確定すると端末に記憶します。`,
+                      `${edit.shop} ／ ${sourceName} → ${l.name}。印字の表記と支店を確認してください。この購入を確定すると${family ? "家族の辞書に同期します。" : "端末に記憶します。"}`,
                       [
                         { text: "戻る" },
                         {
                           text: "確定時に覚える",
                           onPress: () =>
-                            patch({ sourceName, rememberAt: edit.shop, appliedAt: undefined }),
+                            patch({
+                              sourceName,
+                              rememberAt: edit.shop,
+                              rememberGeneration: nameGeneration,
+                              appliedAt: undefined,
+                            }),
                         },
                       ],
                     );
@@ -1294,7 +1323,7 @@ function Reader({
                       {rule &&
                         !rule.display &&
                         note("表記が同じでも別商品の可能性があります。補完を停止しました。")}
-                      {namesAvailable &&
+                      {canRemember &&
                         scan &&
                         !l.appliedAt &&
                         l.sourceName &&

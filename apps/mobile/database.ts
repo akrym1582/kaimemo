@@ -94,12 +94,18 @@ import {
   scanSchema,
   flyerSchema,
   productNames,
+  familyNames,
+  nameEdits,
+  nameStatus,
   receiptNameHistory,
 } from "@kaimemo/contracts";
 import { z } from "zod";
 import type { Book } from "./outbox";
 const schema = z.object({
   productNames: productNames.optional(),
+  familyNames: familyNames.optional(),
+  nameEdits: nameEdits.optional(),
+  nameStatus: z.union([nameStatus, z.literal("offline")]).optional(),
   receiptNameHistory: receiptNameHistory.optional(),
   scan: scanSchema.optional(),
   flyer: flyerSchema.optional(),

@@ -94,24 +94,14 @@ export type ReceiptLine = z.infer<typeof receiptLine>;
 export const receiptReviewLine = receiptLine.extend({
   sourceName: name.optional(),
   rememberAt: name.optional(),
+  rememberGeneration: z.int().nonnegative().optional(),
   appliedAt: name.optional(),
   displayOnly: z.literal(true).optional(),
 });
 export const receiptReview = candidate.extend({ lines: z.array(receiptReviewLine).max(50) });
 export type ReceiptReview = z.infer<typeof receiptReview>;
 export type ReceiptReviewLine = z.infer<typeof receiptReviewLine>;
-export const productNames = z
-  .array(
-    z.strictObject({
-      shop: name,
-      source: name,
-      unit: receiptLine.shape.unit,
-      size: receiptLine.shape.size,
-      display: name.nullable(),
-    }),
-  )
-  .max(300);
-export type ProductName = z.infer<typeof productNames>[number];
+export * from "./product-names.ts";
 
 export const receiptNameHistory = z
   .array(

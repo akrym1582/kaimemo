@@ -1,4 +1,12 @@
-import type { Operation, Row } from "@kaimemo/contracts";
+import {
+  applyNameEdits,
+  familyNames,
+  type FamilyNames,
+  type nameEdits,
+  type NameResult,
+  type Operation,
+  type Row,
+} from "@kaimemo/contracts";
 import { productKey } from "@kaimemo/domain";
 import { DurableObject } from "cloudflare:workers";
 export class FamilyStore extends DurableObject {
@@ -83,9 +91,41 @@ export class FamilyStore extends DurableObject {
       return { version };
     });
   }
+  private nameTable() {
+    const sql = this.active();
+    sql.exec(
+      "CREATE TABLE IF NOT EXISTS product_dictionary(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL)",
+    );
+    return sql;
+  }
+  async productDictionary(): Promise<FamilyNames> {
+    const row = this.nameTable()
+      .exec<{ body: string }>("SELECT body FROM product_dictionary WHERE id=1")
+      .toArray()[0];
+    return row ? familyNames.parse(JSON.parse(row.body)) : { generation: 0, entries: [] };
+  }
+  async editProductDictionary(change: ReturnType<typeof nameEdits.parse>): Promise<NameResult> {
+    return this.ctx.storage.transactionSync(() => {
+      const sql = this.nameTable();
+      const row = sql
+        .exec<{ body: string }>("SELECT body FROM product_dictionary WHERE id=1")
+        .toArray()[0];
+      const current = row
+        ? familyNames.parse(JSON.parse(row.body))
+        : { generation: 0, entries: [] };
+      const result = applyNameEdits(current, change);
+      if (result.status !== "stale")
+        sql.exec(
+          "INSERT OR REPLACE INTO product_dictionary VALUES(1,?)",
+          JSON.stringify(result.dictionary),
+        );
+      return result;
+    });
+  }
   async erase() {
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec("DROP TABLE IF EXISTS entries");
+      this.ctx.storage.sql.exec("DROP TABLE IF EXISTS product_dictionary");
       this.ctx.storage.sql.exec("DROP TABLE IF EXISTS receipts");
       this.ctx.storage.sql.exec("DROP TABLE IF EXISTS registration");
       this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS erased (id INTEGER PRIMARY KEY)");
