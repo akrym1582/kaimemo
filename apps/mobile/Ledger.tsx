@@ -1,5 +1,12 @@
 import { copy } from "./copy";
-import { type Entry, type Operation, operation, type Purchase, type Row } from "@kaimemo/contracts";
+import {
+  type Entry,
+  type Operation,
+  operation,
+  type Purchase,
+  type Row,
+  type ReceiptReview,
+} from "@kaimemo/contracts";
 import { amount, monthly, overlay, prices, productKey, tokyoMonth } from "@kaimemo/domain";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
@@ -130,6 +137,8 @@ export function Ledger({
   const purchases = rows
     .filter((r) => r.value.kind === "purchase" && r.value.date.startsWith(month))
     .reverse();
+  const correctedReceipts = new Set(book?.receiptNameHistory?.map((r) => r.id));
+  const comparableRows = rows.filter((r) => !correctedReceipts.has(r.id));
   const history = prices(rows);
   async function leave() {
     if (lock.current) return;
@@ -264,7 +273,14 @@ export function Ledger({
       { text: "実行", onPress: fn },
     ]);
   }
-  async function save(id: string, base: number, value: unknown, resolve?: string, job?: string) {
+  async function save(
+    id: string,
+    base: number,
+    value: unknown,
+    resolve?: string,
+    job?: string,
+    review?: ReceiptReview,
+  ) {
     if (lock.current) return;
     const parsed = operation.safeParse({ op: randomUUID(), id, base, value });
     if (!parsed.success) {
@@ -293,7 +309,7 @@ export function Ledger({
     lock.current = true;
     saving(true);
     try {
-      await worker.submit(false, change, resolve, undefined, job);
+      await worker.submit(false, change, resolve, undefined, job, review);
       if (change.value.kind === "purchase") {
         select(change.value.date.slice(0, 7));
         set(undefined);
@@ -339,7 +355,9 @@ export function Ledger({
           " " +
           v.shop +
           " " +
-          v.lines.map((l) => `${l.name} ×${l.quantity} ${money(l.yen)}`).join("、") +
+          v.lines
+            .map((l, i) => `${v.receipt?.lines[i]?.name ?? l.name} ×${l.quantity} ${money(l.yen)}`)
+            .join("、") +
           " " +
           { confirmed: "確定", draft: "未確認", cancelled: "取消済み" }[v.status]
       : `${v.name} ×${v.quantity}${v.done ? " 完了" : " 未購入"}`;
@@ -513,6 +531,7 @@ export function Ledger({
                 splitUntil={splitUntil}
                 analysisUntil={analysisUntil}
                 existing={existing}
+                previousNames={book.receiptNameHistory?.find((r) => r.id === existing.id)}
                 family={family}
                 rows={rows}
                 cameraStart={false}
@@ -590,7 +609,7 @@ export function Ledger({
                     <Offers
                       flyerUntil={flyerUntil}
                       family={family ?? ""}
-                      rows={rows}
+                      rows={comparableRows}
                       doc={book.flyer}
                       source={book.source}
                       refresh={() => mutate()}
@@ -619,6 +638,7 @@ export function Ledger({
                       rows={rows}
                       scan={book.scan}
                       batch={book.batch}
+                      productNames={book.productNames}
                       registered={(date) => {
                         select(date.slice(0, 7));
                         go("ホーム");
@@ -628,7 +648,9 @@ export function Ledger({
                       manual={() => set(form())}
                       top={() => scroll.current?.scrollTo({ y: 0 })}
                       persist={(edit) => worker.submit(false, undefined, undefined, edit)}
-                      confirm={(id, value, job) => save(id, 0, value, undefined, job)}
+                      confirm={(id, value, job, review) =>
+                        save(id, 0, value, undefined, job, review)
+                      }
                       refresh={() => mutate()}
                     />
                   )}
@@ -711,7 +733,8 @@ export function Ledger({
                               )}
                               {v.lines.map((l, i) => (
                                 <Text key={String(i)} style={{ color: ink }}>
-                                  {l.name} ×{l.quantity}　{money(l.yen)}
+                                  {v.receipt?.lines[i]?.name ?? l.name} ×{l.quantity}　
+                                  {money(l.yen)}
                                 </Text>
                               ))}
                               {book.originals
@@ -823,6 +846,8 @@ export function Ledger({
                             {mode === "demo" &&
                               note(l.id === seedId ? copy.sample : copy.practiceLabel)}
                             {note(`${l.date} ・ ${l.shop}　${money(l.yen)}`)}
+                            {correctedReceipts.has(l.id) &&
+                              note("補正した商品名 ・ 特売比較対象外")}
                             {note(
                               (l.unit === "個" ? "1" : "100") +
                                 l.unit +

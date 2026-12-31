@@ -1,0 +1,46 @@
+appId: jp.kaimemo.e2e
+---
+- runFlow: common/import-name.yaml
+- assertVisible: 牛乳
+- scrollUntilVisible:
+    element:
+      id: suggest-name-0
+    centerElement: true
+- takeScreenshot: names-suggestion
+- tapOn:
+    id: suggest-name-0
+- extendedWaitUntil:
+    visible: 補正名を使う
+    timeout: 10000
+- tapOn: 補正名を使う
+- scrollUntilVisible:
+    element: 補正名を適用済み
+    centerElement: true
+- assertVisible: 元の表記 ・ 牛乳
+- takeScreenshot: names-applied
+- tapOn:
+    id: undo-name-0
+- scrollUntilVisible:
+    element:
+      id: suggest-name-0
+    centerElement: true
+- tapOn:
+    id: delete-name-0
+- extendedWaitUntil:
+    visible: 解除
+    timeout: 10000
+- tapOn: 解除
+- extendedWaitUntil:
+    notVisible: 補正候補 ・ NorthMilk
+    timeout: 10000
+- scrollUntilVisible:
+    direction: UP
+    element: 一覧に戻る
+- tapOn: 一覧に戻る
+- scrollUntilVisible:
+    element: 覚えた商品名
+    centerElement: true
+- tapOn: 覚えた商品名
+- assertVisible: 一致する補正名はありません
+- takeScreenshot: names-removed
+- stopApp

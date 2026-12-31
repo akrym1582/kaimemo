@@ -1,15 +1,29 @@
 import { editBatch, limit, type BatchEdit } from "./batch.ts";
 import { type FlyerEdit, editFlyer } from "./flyers.ts";
-import type { Scan, Candidate, Operation } from "../../packages/contracts/index.ts";
+import type {
+  Scan,
+  Candidate,
+  Operation,
+  ProductName,
+  ReceiptReview,
+} from "../../packages/contracts/index.ts";
+import {
+  forgetProductName,
+  learnProductNames,
+  recordNameCorrections,
+  reviewWithSources,
+} from "./product-names.ts";
 import type { Book } from "./outbox.ts";
 
 export type EditScan =
   | { type: "batch"; edit: BatchEdit }
   | FlyerEdit
+  | { type: "forgetProductName"; row: Pick<ProductName, "shop" | "source"> }
   | { type: "erase"; id: string }
   | { type: "new"; scan: Scan }
   | { type: "discard"; job: string }
-  | { type: "result" | "edit"; job: string; review: Candidate }
+  | { type: "result"; job: string; review: Candidate }
+  | { type: "edit"; job: string; review: ReceiptReview }
   | { type: "retry"; job: string; next: string; corrected?: string; preparedText?: string };
 export function updateScan(book: Book, edit: EditScan) {
   if (edit.type === "batch") return editBatch(book, edit.edit);
@@ -20,6 +34,10 @@ export function updateScan(book: Book, edit: EditScan) {
     edit.type === "page"
   )
     return editFlyer(book, edit);
+  if (edit.type === "forgetProductName") {
+    book.productNames = forgetProductName(book.productNames ?? [], edit.row);
+    return;
+  }
   if (edit.type === "erase") {
     book.originals = book.originals?.filter((o) => o.id !== edit.id);
     return;
@@ -53,9 +71,13 @@ export function updateScan(book: Book, edit: EditScan) {
     return;
   }
   if (edit.type === "result" && current.review) throw Error("Already reviewed");
-  book.scan = { ...current, initial: current.initial ?? edit.review, review: edit.review };
+  book.scan = {
+    ...current,
+    initial: current.initial ?? (edit.type === "result" ? edit.review : undefined),
+    review: edit.type === "result" ? reviewWithSources(edit.review) : edit.review,
+  };
 }
-export function confirmScan(book: Book, op: Operation, job: string) {
+export function confirmScan(book: Book, op: Operation, job: string, finalReview?: ReceiptReview) {
   if (
     !book.scan?.review ||
     book.scan.job !== job ||
@@ -66,6 +88,9 @@ export function confirmScan(book: Book, op: Operation, job: string) {
     [...book.rows, ...book.queue, ...book.conflicts].some((r) => r.id === op.id)
   )
     throw Error("Unavailable");
+  const confirmed = finalReview ?? book.scan.review;
+  book.productNames = learnProductNames(book.productNames ?? [], confirmed);
+  book.receiptNameHistory = recordNameCorrections(book.receiptNameHistory ?? [], op.id, confirmed);
   const { review, corrected, ...original } = book.scan;
   book.originals = [original, ...(book.originals ?? [])].slice(0, limit);
   delete book.scan;

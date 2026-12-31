@@ -3,10 +3,17 @@ import {
   purchase,
   scanSchema,
   type Candidate,
+  type ReceiptReview,
   type Scan,
 } from "../../packages/contracts/index.ts";
 import { amount, productKey, overlay } from "../../packages/domain/index.ts";
 import { calculate } from "../../packages/domain/receipt.ts";
+import {
+  learnProductNames,
+  recordNameCorrections,
+  stripNameTraining,
+  reviewWithSources,
+} from "./product-names.ts";
 import { z } from "zod";
 import type { Book } from "./outbox.ts";
 
@@ -22,10 +29,11 @@ export type BatchEdit =
   | { type: "append"; scan: Scan }
   | { type: "cancelDraft" | "failed" | "uncheck"; job: string }
   | { type: "replace"; job: string; next: string; corrected?: string; preparedText?: string }
-  | { type: "candidate" | "amend" | "check"; job: string; review: Candidate }
+  | { type: "candidate"; job: string; review: Candidate }
+  | { type: "amend" | "check"; job: string; review: ReceiptReview }
   | { type: "register"; jobs: string[] };
 
-export function verified(v: Candidate) {
+export function verified(v: ReceiptReview) {
   if (v.missing?.length || v.lines.some((l) => l.name === "要入力")) throw Error("Incomplete");
   const computed = calculate(v.lines);
   if (!computed || computed.total !== v.total) throw Error("Mismatch");
@@ -34,7 +42,7 @@ export function verified(v: Candidate) {
     status: "confirmed",
     shop: v.shop,
     date: v.date,
-    receipt: { time: v.time, total: v.total, lines: v.lines },
+    receipt: { time: v.time, total: v.total, lines: v.lines.map(stripNameTraining) },
     lines: v.lines.map(({ name, size, unit, quantity }, i) => ({
       name,
       size,
@@ -133,6 +141,15 @@ export function editBatch(book: Book, edit: BatchEdit) {
         initial,
         vision,
       }));
+    for (const d of drafts)
+      if (edit.jobs.includes(d.job) && d.review) {
+        book.productNames = learnProductNames(book.productNames ?? [], d.review);
+        book.receiptNameHistory = recordNameCorrections(
+          book.receiptNameHistory ?? [],
+          d.id,
+          d.review,
+        );
+      }
     book.originals = [...originals.reverse(), ...(book.originals ?? [])].slice(0, limit);
     book.queue.push(...selected);
     book.batch = drafts.filter((d) => !edit.jobs.includes(d.job));
@@ -164,8 +181,8 @@ export function editBatch(book: Book, edit: BatchEdit) {
   } else if ("review" in edit) {
     if (edit.type === "candidate" && d.review) throw Error("Stale job");
     if (edit.type === "check") verified(edit.review);
-    d.initial ??= edit.review;
-    d.review = edit.review;
+    if (edit.type === "candidate") d.initial ??= edit.review;
+    d.review = edit.type === "candidate" ? reviewWithSources(edit.review) : edit.review;
     d.state = edit.type === "check" ? "checked" : "review";
   }
 }

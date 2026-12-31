@@ -1,7 +1,16 @@
-import type { Operation, Row, Scan, Flyer } from "../../packages/contracts/index.ts";
+import type {
+  Operation,
+  Row,
+  Scan,
+  Flyer,
+  ProductName,
+  ReceiptNameHistory,
+} from "../../packages/contracts/index.ts";
 import { overlay } from "../../packages/domain/index.ts";
 
 export type Book = {
+  productNames?: ProductName[];
+  receiptNameHistory?: ReceiptNameHistory[];
   flyer?: Flyer;
   source?: string;
   scan?: Scan;

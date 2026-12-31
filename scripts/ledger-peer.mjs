@@ -163,6 +163,24 @@ if (process.argv[2] === "receipt") {
     /会員番号|initial|corrected|image|raw|vision|data:|base64/,
   );
   console.log("One edited image candidate. No image, original text or draft synchronized.");
+} else if (process.argv[2] === "product-name") {
+  const member = await device();
+  await member.login("A");
+  const saved = await member.call(`${root}/changes`);
+  assert.deepEqual(saved, rows);
+  const receipts = rows.filter((r) => r.value.receipt);
+  assert.equal(receipts.length, 7);
+  const renamed = receipts.filter((r) => r.value.receipt.lines[0]?.name === "NorthMilk");
+  assert.equal(renamed.length, 1);
+  const { lines, receipt } = renamed[0].value;
+  assert.deepEqual([lines[0].name, lines[0].yen, receipt.total], ["NorthMilk", 240, 240]);
+  assert.doesNotMatch(
+    JSON.stringify(saved),
+    /rememberAt|appliedAt|sourceName|receiptNameHistory|productNames/,
+  );
+  console.log("Peer sees the corrected 240-yen purchase once and no local dictionary data");
+  const { device: memberId } = await member.call("/v1/me");
+  await member.call(`/v1/devices/${memberId}`, "DELETE");
 } else if (process.argv[2] === "flyer") {
   assert.equal(
     rows.filter(

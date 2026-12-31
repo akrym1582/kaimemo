@@ -1,7 +1,7 @@
 import { mode } from "./mode";
 import { samples } from "./samples";
 import { expire, confirmScan, updateScan, type EditScan } from "./scans";
-import { snapshot, type Operation } from "@kaimemo/contracts";
+import { snapshot, type Operation, type ReceiptReview } from "@kaimemo/contracts";
 import { overlay } from "@kaimemo/domain";
 import { bookFile, purgeExcept } from "./database";
 import { drain, type Book } from "./outbox";
@@ -22,6 +22,7 @@ export function synchronizer(
     resolve?: string,
     edit?: EditScan | "resetDemo" | { removeItem: string },
     job?: string,
+    finalReview?: ReceiptReview,
   ) {
     if (closed) throw new Error("Ledger closed");
     if (user && identity() !== user) throw new Reauthenticate();
@@ -43,6 +44,8 @@ export function synchronizer(
         delete book.flyer;
         delete book.source;
         delete book.originals;
+        delete book.productNames;
+        delete book.receiptNameHistory;
       } else if (edit && "removeItem" in edit) {
         if ((mode !== "demo" && mode !== "offline") || family) throw Error("Not a demo");
         book.rows = book.rows.filter((r) => r.value.kind !== "item" || r.id !== edit.removeItem);
@@ -51,7 +54,7 @@ export function synchronizer(
         book.rows = overlay(book.rows, book.queue);
         book.queue = [];
       }
-      if (job && change) confirmScan(book, change, job);
+      if (job && change) confirmScan(book, change, job, finalReview);
       if (resolve) book.conflicts = book.conflicts.filter((c) => c.op !== resolve);
       if (change) {
         if (family) book.queue.push(change);
@@ -93,9 +96,10 @@ export function synchronizer(
     resolve?: string,
     edit?: EditScan | "resetDemo" | { removeItem: string },
     job?: string,
+    finalReview?: ReceiptReview,
   ) {
     const work = tail
-      .then(() => run(sync, change, resolve, edit, job))
+      .then(() => run(sync, change, resolve, edit, job, finalReview))
       .catch(async (e) => {
         if (e instanceof Reauthenticate || e instanceof Denied) {
           closed = true;
