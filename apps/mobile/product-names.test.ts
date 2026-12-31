@@ -16,7 +16,7 @@ import {
 } from "./product-names.ts";
 import { editBatch, verified } from "./batch.ts";
 import { confirmScan, updateScan } from "./scans.ts";
-import type { Book } from "./outbox.ts";
+import { drain, type Book } from "./outbox.ts";
 import { enqueueNameEdit, saveProductNames, visibleProductNames } from "./shared-product-names.ts";
 
 const printed = "ﾐﾙｸ B2";
@@ -126,11 +126,46 @@ test("exact branch and label, different numeric codes/specs and ambiguous names 
   assert.equal(learnProductNames([], reviewWithSources(first)).length, 0);
 });
 
-test("shared edits use the generation observed at confirmation and stay separate from offline receipts", () => {
+test("shared edits use the generation observed at confirmation and wait for purchase acceptance", async () => {
   const d = book();
   d.familyNames = { generation: 3, entries: [] };
   const attested = { ...corrected, lines: [{ ...corrected.lines[0], rememberGeneration: 3 }] };
-  saveProductNames(d, attested, true);
+  const op = operation.parse({
+    id: crypto.randomUUID(),
+    op: crypto.randomUUID(),
+    base: 0,
+    value: verified(attested),
+  });
+  d.queue.push(op);
+  saveProductNames(d, attested, op.op);
+  assert.equal(d.nameEdits, undefined);
+  const conflict: Book = JSON.parse(JSON.stringify(d));
+  await drain(
+    conflict,
+    async () => "conflict",
+    async () => {},
+    () => false,
+  );
+  assert.equal(conflict.nameEdits, undefined);
+  assert.deepEqual(conflict.pendingProductNames, []);
+  await assert.rejects(
+    drain(
+      d,
+      async () => {
+        throw Error("offline");
+      },
+      async () => {},
+      () => false,
+    ),
+  );
+  assert.equal(d.nameEdits, undefined);
+  assert.equal(d.pendingProductNames?.length, 1);
+  await drain(
+    d,
+    async () => "accepted",
+    async () => {},
+    () => false,
+  );
   const pending = JSON.parse(JSON.stringify(d.nameEdits));
   assert.deepEqual(pending, {
     generation: 3,
@@ -152,7 +187,7 @@ test("shared edits use the generation observed at confirmation and stay separate
   assert.equal(applyNameEdits(removed.dictionary, nameEdits.parse(pending)).status, "stale");
   d.familyNames = removed.dictionary;
   delete d.nameEdits;
-  saveProductNames(d, attested, true);
+  saveProductNames(d, attested, op.op);
   assert.equal(d.nameEdits, undefined);
   assert.equal(d.nameStatus, "stale");
 });

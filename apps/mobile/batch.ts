@@ -134,7 +134,7 @@ export function editBatch(book: Book, edit: BatchEdit, shared = false) {
       }));
     for (const d of drafts)
       if (edit.jobs.includes(d.job) && d.review) {
-        saveProductNames(book, d.review, shared);
+        saveProductNames(book, d.review, shared ? d.job : undefined);
         book.receiptNameHistory = recordNameCorrections(
           book.receiptNameHistory ?? [],
           d.id,

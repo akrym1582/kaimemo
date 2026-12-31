@@ -20,8 +20,8 @@ export function visibleProductNames(book: Book, shared: boolean): ProductName[] 
   return entries;
 }
 
-export function saveProductNames(book: Book, review: ReceiptReview, shared: boolean) {
-  if (!shared) {
+export function saveProductNames(book: Book, review: ReceiptReview, operation?: string) {
+  if (!operation) {
     book.productNames = learnProductNames(book.productNames ?? [], review);
     return;
   }
@@ -33,7 +33,23 @@ export function saveProductNames(book: Book, review: ReceiptReview, shared: bool
       book.nameStatus = "stale";
     return;
   }
-  for (const entry of entries) enqueueNameEdit(book, generation, { type: "learn", entry });
+  const pending = book.pendingProductNames ?? [];
+  if (pending.length >= nameEditLimit) {
+    book.nameStatus = "full";
+    return;
+  }
+  book.pendingProductNames = [...pending, { operation, generation, entries }];
+}
+
+// Only a definitive purchase acknowledgement can publish its learning.
+// The same SQLCipher save removes the purchase and stages dictionary edits.
+export function settleNameLearning(book: Book, operation: string, accepted: boolean) {
+  const pending = book.pendingProductNames?.find((change) => change.operation === operation);
+  if (!pending) return;
+  book.pendingProductNames = book.pendingProductNames?.filter((change) => change !== pending);
+  if (accepted)
+    for (const entry of pending.entries)
+      enqueueNameEdit(book, pending.generation, { type: "learn", entry });
 }
 
 export function enqueueNameEdit(book: Book, generation: number, edit: NameEdit) {

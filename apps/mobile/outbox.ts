@@ -9,12 +9,15 @@ import type {
   FamilyNames,
   NameResult,
   nameEdits,
+  PendingProductNames,
 } from "../../packages/contracts/index.ts";
+import { settleNameLearning } from "./shared-product-names.ts";
 import { overlay } from "../../packages/domain/index.ts";
 
 export type Book = {
   productNames?: ProductName[];
   familyNames?: FamilyNames;
+  pendingProductNames?: PendingProductNames;
   nameEdits?: z.infer<typeof nameEdits>;
   nameStatus?: NameResult["status"] | "offline";
   receiptNameHistory?: ReceiptNameHistory[];
@@ -40,7 +43,9 @@ export async function drain(
   while (book.queue.length && !stopped()) {
     const op = book.queue[0];
     const blocked = book.conflicts.some((c) => c.id === op.id);
-    if (blocked || (await send(op)) === "conflict") book.conflicts.push(op);
+    const accepted = !blocked && (await send(op)) === "accepted";
+    settleNameLearning(book, op.op, accepted);
+    if (!accepted) book.conflicts.push(op);
     else if (!book.rows.some((r) => r.id === op.id && r.version > op.base))
       book.rows = overlay(book.rows, [op]);
     // An acknowledgement may refer to an earlier replay, not the current shared state.

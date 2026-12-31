@@ -96,6 +96,7 @@ import {
   productNames,
   familyNames,
   nameEdits,
+  pendingProductNames,
   nameStatus,
   receiptNameHistory,
 } from "@kaimemo/contracts";
@@ -105,6 +106,7 @@ const schema = z.object({
   productNames: productNames.optional(),
   familyNames: familyNames.optional(),
   nameEdits: nameEdits.optional(),
+  pendingProductNames: pendingProductNames.optional(),
   nameStatus: z.union([nameStatus, z.literal("offline")]).optional(),
   receiptNameHistory: receiptNameHistory.optional(),
   scan: scanSchema.optional(),

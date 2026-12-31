@@ -95,7 +95,7 @@ export function confirmScan(
   )
     throw Error("Unavailable");
   const confirmed = finalReview ?? book.scan.review;
-  saveProductNames(book, confirmed, shared);
+  saveProductNames(book, confirmed, shared ? op.op : undefined);
   book.receiptNameHistory = recordNameCorrections(
     book.receiptNameHistory ?? [],
     op.id,

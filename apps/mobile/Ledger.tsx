@@ -654,7 +654,10 @@ export function Ledger({
                       batch={book.batch}
                       productNames={visibleProductNames(book, !!family)}
                       nameGeneration={book.familyNames?.generation}
-                      namesPending={book.nameEdits?.edits.length}
+                      namesPending={
+                        (book.nameEdits?.edits.length ?? 0) +
+                        (book.pendingProductNames?.length ?? 0)
+                      }
                       namesStatus={book.nameStatus}
                       registered={(date) => {
                         select(date.slice(0, 7));

@@ -29,6 +29,16 @@ export const nameEdits = z.strictObject({
   generation: familyNames.shape.generation,
   edits: z.array(nameEdit).min(1).max(nameEditLimit),
 });
+export const pendingProductNames = z
+  .array(
+    z.strictObject({
+      operation: z.uuid(),
+      generation: familyNames.shape.generation,
+      entries: productNames.max(nameEditLimit),
+    }),
+  )
+  .max(nameEditLimit);
+export type PendingProductNames = z.infer<typeof pendingProductNames>;
 export const nameStatus = z.enum(["updated", "stale", "full"]);
 export const nameResult = z.strictObject({ status: nameStatus, dictionary: familyNames });
 export type NameResult = z.infer<typeof nameResult>;
