@@ -4,6 +4,7 @@ import { expire, confirmScan, updateScan, type EditScan } from "./scans";
 import { snapshot, type Operation, type ReceiptReview } from "@kaimemo/contracts";
 import { overlay } from "@kaimemo/domain";
 import { bookFile, purgeExcept } from "./database";
+import { recordNameCorrections } from "./product-names";
 import { drain, type Book } from "./outbox";
 import { api, identity, Conflict, Denied, Reauthenticate, forget } from "./session";
 
@@ -55,6 +56,13 @@ export function synchronizer(
         book.queue = [];
       }
       if (job && change) confirmScan(book, change, job, finalReview);
+      else if (change && finalReview)
+        book.receiptNameHistory = recordNameCorrections(
+          book.receiptNameHistory ?? [],
+          change.id,
+          change.base + 1,
+          finalReview,
+        );
       if (resolve) book.conflicts = book.conflicts.filter((c) => c.op !== resolve);
       if (change) {
         if (family) book.queue.push(change);

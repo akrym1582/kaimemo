@@ -90,7 +90,12 @@ export function confirmScan(book: Book, op: Operation, job: string, finalReview?
     throw Error("Unavailable");
   const confirmed = finalReview ?? book.scan.review;
   book.productNames = learnProductNames(book.productNames ?? [], confirmed);
-  book.receiptNameHistory = recordNameCorrections(book.receiptNameHistory ?? [], op.id, confirmed);
+  book.receiptNameHistory = recordNameCorrections(
+    book.receiptNameHistory ?? [],
+    op.id,
+    op.base + 1,
+    confirmed,
+  );
   const { review, corrected, ...original } = book.scan;
   book.originals = [original, ...(book.originals ?? [])].slice(0, limit);
   delete book.scan;

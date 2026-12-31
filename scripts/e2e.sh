@@ -407,7 +407,8 @@ if [[ $mode == e2e ]]; then
    if [[ $phase == repeat ]]; then receipt_draft_id=review-3; fi
    run_flow "names-$phase"
  done
- for name in opt-in saved other-shop suggestion applied removed; do test -s "names-$name.png"; done
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" applied-name >> ledger.txt
+ for name in opt-in saved other-shop suggestion applied applied-saved removed; do test -s "names-$name.png"; done
  test "$(grep -cE "POST /v1/families/[0-9a-f-]+/luna 200 " "$state/worker.log")" = 13
  # The emulator was booted with adb root. Inspect only the synthetic DB header.
  adb exec-out "head -c 16 /data/data/$app/files/SQLite/*.db" | node -e '

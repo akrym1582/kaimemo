@@ -11,7 +11,7 @@ import { calculate } from "../../packages/domain/receipt.ts";
 import {
   learnProductNames,
   recordNameCorrections,
-  stripNameTraining,
+  receiptWireLines,
   reviewWithSources,
 } from "./product-names.ts";
 import { z } from "zod";
@@ -37,19 +37,14 @@ export function verified(v: ReceiptReview) {
   if (v.missing?.length || v.lines.some((l) => l.name === "要入力")) throw Error("Incomplete");
   const computed = calculate(v.lines);
   if (!computed || computed.total !== v.total) throw Error("Mismatch");
+  const wire = receiptWireLines(v.lines, computed.values);
   return purchase.parse({
     kind: "purchase",
     status: "confirmed",
     shop: v.shop,
     date: v.date,
-    receipt: { time: v.time, total: v.total, lines: v.lines.map(stripNameTraining) },
-    lines: v.lines.map(({ name, size, unit, quantity }, i) => ({
-      name,
-      size,
-      unit,
-      quantity,
-      yen: computed.values[i],
-    })),
+    receipt: { time: v.time, total: v.total, lines: wire.details },
+    lines: wire.lines,
   });
 }
 
@@ -147,6 +142,7 @@ export function editBatch(book: Book, edit: BatchEdit) {
         book.receiptNameHistory = recordNameCorrections(
           book.receiptNameHistory ?? [],
           d.id,
+          1,
           d.review,
         );
       }

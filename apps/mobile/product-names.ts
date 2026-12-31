@@ -2,6 +2,7 @@ import {
   productNames,
   type ProductName,
   type Candidate,
+  type Row,
   type ReceiptReview,
   type ReceiptReviewLine,
   type ReceiptNameHistory,
@@ -69,30 +70,70 @@ export function changePrintShop(review: ReceiptReview, shop: string): ReceiptRev
     ...review,
     shop,
     lines: review.lines.map((line) => {
-      const { rememberAt, appliedAt, ...other } = line;
-      return { ...other, name: appliedAt ? (line.sourceName ?? line.name) : line.name };
+      const { rememberAt, appliedAt, displayOnly, ...other } = line;
+      return {
+        ...other,
+        name: displayOnly || appliedAt ? (line.sourceName ?? line.name) : line.name,
+      };
     }),
   };
 }
 
-// Preserve evidence locally while sending ordinary receipt lines to existing Workers.
+// Existing Workers require the detailed and summary receipt line names to agree.
+// Dictionary-assisted names are only shown on the device that confirmed them.
+function sourceIdentity(line: ReceiptReviewLine) {
+  return line.rememberAt || line.appliedAt || line.displayOnly
+    ? (line.sourceName ?? line.name)
+    : line.name;
+}
+
 export function recordNameCorrections(
   rows: ReceiptNameHistory[],
   id: string,
+  version: number,
   review: ReceiptReview,
 ) {
-  const lines = review.lines.flatMap((l) =>
+  const lines = review.lines.flatMap((l, index) =>
     l.sourceName && !samePrint(l.sourceName, l.name) && l.sourceName !== "要入力"
-      ? [{ source: l.sourceName, display: l.name }]
+      ? [{ index, source: l.sourceName, display: l.name }]
       : [],
   );
-  const correction = receiptNameHistory.element.safeParse({ id, lines });
+  const correction = receiptNameHistory.element.safeParse({ id, version, lines });
   return correction.success
     ? [correction.data, ...rows.filter((r) => r.id !== id)].slice(0, 1000)
-    : rows;
+    : rows.filter((r) => r.id !== id);
 }
 
-export function stripNameTraining(line: ReceiptReviewLine) {
-  const { sourceName, rememberAt, appliedAt, ...receipt } = line;
-  return receipt;
+export function displayedNames(row: Row, history: ReceiptNameHistory | undefined) {
+  if (
+    !history ||
+    history.version !== row.version ||
+    row.value.kind !== "purchase" ||
+    !row.value.receipt
+  )
+    return undefined;
+  // Version matching prevents applying a label to a line replaced by another device.
+  const value = row.value;
+  return new Map(
+    history.lines
+      .filter((l) => value.lines[l.index]?.name === l.source)
+      .map(({ index, source, display }) => [index, { source, display }]),
+  );
+}
+
+export function receiptWireLines(lines: ReceiptReviewLine[], values: number[]) {
+  const details = lines.map((line) => {
+    const { sourceName, rememberAt, appliedAt, displayOnly, ...fields } = line;
+    return { ...fields, name: sourceIdentity(line) };
+  });
+  return {
+    details,
+    lines: details.map(({ name, size, unit, quantity }, i) => ({
+      name,
+      size,
+      unit,
+      quantity,
+      yen: values[i],
+    })),
+  };
 }

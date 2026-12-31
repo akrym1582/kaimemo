@@ -4,6 +4,7 @@ import { receiptNameHistory, productNames, operation } from "../../packages/cont
 import {
   changePrintShop,
   findProductName,
+  displayedNames,
   learnProductNames,
   reviewWithSources,
 } from "./product-names.ts";
@@ -56,6 +57,7 @@ test("a single receipt learns on confirmation, preserves both labels and sends t
   assert.equal(b.productNames, undefined);
   const value = verified(corrected);
   const op = operation.parse({ id: s.id, op: crypto.randomUUID(), base: 0, value });
+  assert.equal(value.lines[0].name, printed);
   assert.equal(value.lines[0].name, value.receipt?.lines[0].name);
   assert.equal(value.lines[0].yen, 198);
   assert.ok(!JSON.stringify(op).includes("sourceName"));
@@ -65,8 +67,13 @@ test("a single receipt learns on confirmation, preserves both labels and sends t
     corrected.lines[0].name,
   );
   assert.deepEqual(receiptNameHistory.parse(b.receiptNameHistory)[0].lines, [
-    { source: printed, display: "星の牧場牛乳" },
+    { index: 0, source: printed, display: "星の牧場牛乳" },
   ]);
+  const history = b.receiptNameHistory?.[0];
+  const own = { id: s.id, value, version: 1 };
+  assert.equal(displayedNames(own, history)?.get(0)?.display, "星の牧場牛乳");
+  assert.equal(displayedNames({ ...own, version: 2 }, history), undefined);
+  assert.equal(displayedNames(own, undefined), undefined);
   updateScan(b, { type: "forgetProductName", row: spec });
   assert.equal(findProductName(b.productNames!, spec), undefined);
   assert.equal(b.originals?.[0].raw, printed);

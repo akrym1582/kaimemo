@@ -43,7 +43,8 @@ import {
   printId,
   samePrint,
   reviewWithSources,
-  stripNameTraining,
+  receiptWireLines,
+  displayedNames,
 } from "./product-names";
 import type { EditScan } from "./scans";
 
@@ -224,6 +225,12 @@ function Reader({
           shop: saved.shop,
           date: saved.date,
           confidence: "要確認",
+          lines: saved.receipt.lines.map((line, index) => {
+            const local = existing && displayedNames(existing, previousNames)?.get(index);
+            return local
+              ? { ...line, name: local.display, sourceName: local.source, displayOnly: true }
+              : line;
+          }),
         }
       : scan?.review
         ? { ...scan.review, missing: undefined }
@@ -473,6 +480,7 @@ function Reader({
         productKey(r.value.shop) === productKey(v.shop) &&
         amount(r.value) === v.total,
     );
+    const wire = receiptWireLines(v.lines, computed.values);
     Alert.alert(
       duplicate
         ? "同じ購入の可能性があります"
@@ -494,14 +502,8 @@ function Reader({
                 shop: v.shop,
                 date: v.date,
                 status: "confirmed",
-                receipt: { time: v.time, total: v.total, lines: v.lines.map(stripNameTraining) },
-                lines: v.lines.map(({ name, size, unit, quantity }, i) => ({
-                  name,
-                  size,
-                  unit,
-                  quantity,
-                  yen: computed.values[i],
-                })),
+                receipt: { time: v.time, total: v.total, lines: wire.details },
+                lines: wire.lines,
               },
               s?.job ?? "",
               v,
@@ -1210,6 +1212,7 @@ function Reader({
                               name: display,
                               sourceName,
                               appliedAt: edit.shop,
+                              displayOnly: true,
                               rememberAt: undefined,
                             }),
                         },
@@ -1265,12 +1268,13 @@ function Reader({
                               `edit-printed-${i}`,
                             ))}
                       {l.appliedAt && note("補正名を適用済み")}
-                      {l.appliedAt &&
+                      {(l.appliedAt || l.displayOnly) &&
                         button(
                           "元の表記に戻す",
                           () =>
                             patch({
                               name: sourceName,
+                              displayOnly: undefined,
                               appliedAt: undefined,
                               rememberAt: undefined,
                             }),
@@ -1329,7 +1333,9 @@ function Reader({
                             patch({
                               size: Number(s),
                               rememberAt: undefined,
-                              ...(l.appliedAt ? { name: sourceName, appliedAt: undefined } : {}),
+                              ...(l.appliedAt
+                                ? { name: sourceName, appliedAt: undefined, displayOnly: undefined }
+                                : {}),
                             }),
                           `sz${i}`,
                           true,
@@ -1343,7 +1349,13 @@ function Reader({
                               patch({
                                 unit,
                                 rememberAt: undefined,
-                                ...(l.appliedAt ? { name: sourceName, appliedAt: undefined } : {}),
+                                ...(l.appliedAt
+                                  ? {
+                                      name: sourceName,
+                                      appliedAt: undefined,
+                                      displayOnly: undefined,
+                                    }
+                                  : {}),
                               }),
                             l.unit === unit,
                             unit + i,

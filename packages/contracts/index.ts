@@ -95,6 +95,7 @@ export const receiptReviewLine = receiptLine.extend({
   sourceName: name.optional(),
   rememberAt: name.optional(),
   appliedAt: name.optional(),
+  displayOnly: z.literal(true).optional(),
 });
 export const receiptReview = candidate.extend({ lines: z.array(receiptReviewLine).max(50) });
 export type ReceiptReview = z.infer<typeof receiptReview>;
@@ -116,8 +117,9 @@ export const receiptNameHistory = z
   .array(
     z.strictObject({
       id: z.uuid(),
+      version: z.int().positive(),
       lines: z
-        .array(z.strictObject({ source: name, display: name }))
+        .array(z.strictObject({ index: z.int().min(0).max(49), source: name, display: name }))
         .min(1)
         .max(50),
     }),

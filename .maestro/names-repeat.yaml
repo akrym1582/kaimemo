@@ -25,22 +25,44 @@ appId: jp.kaimemo.e2e
       id: suggest-name-0
     centerElement: true
 - tapOn:
-    id: delete-name-0
+    id: suggest-name-0
+- extendedWaitUntil:
+    visible: 補正名を使う
+    timeout: 10000
+- tapOn: 補正名を使う
+- scrollUntilVisible:
+    element: 確認済みにする
+    centerElement: true
+- tapOn: 確認済みにする
+- scrollUntilVisible:
+    direction: UP
+    element: 確認済みの1件を登録
+- tapOn: 確認済みの1件を登録
+- extendedWaitUntil:
+    visible: 確定する
+    timeout: 10000
+- tapOn: 確定する
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 25000
+- scrollUntilVisible:
+    element: ".*NorthMilk ×1.*320 円"
+- takeScreenshot: names-applied-saved
+- tapOn: 画像・取込
+- scrollUntilVisible:
+    element: 覚えた商品名
+    centerElement: true
+- tapOn: 覚えた商品名
+- scrollUntilVisible:
+    element: この補正を解除
+    centerElement: true
+- tapOn: この補正を解除
 - extendedWaitUntil:
     visible: 解除
     timeout: 10000
 - tapOn: 解除
 - extendedWaitUntil:
-    notVisible: 補正候補 ・ NorthMilk
+    visible: 一致する補正名はありません
     timeout: 10000
-- scrollUntilVisible:
-    direction: UP
-    element: 一覧に戻る
-- tapOn: 一覧に戻る
-- scrollUntilVisible:
-    element: 覚えた商品名
-    centerElement: true
-- tapOn: 覚えた商品名
-- assertVisible: 一致する補正名はありません
 - takeScreenshot: names-removed
 - stopApp

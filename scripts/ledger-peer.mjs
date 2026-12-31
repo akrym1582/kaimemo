@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { device } from "./device-client.mjs";
+import { blank, evaluate } from "../packages/domain/deals.ts";
 import { monthly } from "../packages/domain/index.ts";
 const peer = await device();
 await peer.login(process.env.MANUAL_TEST === "yes" ? "B" : "sample");
@@ -163,22 +164,66 @@ if (process.argv[2] === "receipt") {
     /会員番号|initial|corrected|image|raw|vision|data:|base64/,
   );
   console.log("One edited image candidate. No image, original text or draft synchronized.");
-} else if (process.argv[2] === "product-name") {
+} else if (["product-name", "applied-name"].includes(process.argv[2])) {
+  const applied = process.argv[2] === "applied-name";
   const member = await device();
   await member.login("A");
   const saved = await member.call(`${root}/changes`);
   assert.deepEqual(saved, rows);
   const receipts = rows.filter((r) => r.value.receipt);
-  assert.equal(receipts.length, 7);
-  const renamed = receipts.filter((r) => r.value.receipt.lines[0]?.name === "NorthMilk");
-  assert.equal(renamed.length, 1);
-  const { lines, receipt } = renamed[0].value;
-  assert.deepEqual([lines[0].name, lines[0].yen, receipt.total], ["NorthMilk", 240, 240]);
+  assert.equal(receipts.length, applied ? 8 : 7);
+  const originals = receipts.filter((r) => ["2026-11-02", "2026-11-21"].includes(r.value.date));
+  assert.deepEqual(
+    originals
+      .map(({ value }) => [value.lines[0].name, value.lines[0].yen, value.receipt.total])
+      .sort(),
+    applied
+      ? [
+          ["牛乳", 240, 240],
+          ["牛乳", 320, 320],
+        ]
+      : [["牛乳", 240, 240]],
+  );
   assert.doesNotMatch(
     JSON.stringify(saved),
-    /rememberAt|appliedAt|sourceName|receiptNameHistory|productNames/,
+    /NorthMilk|rememberAt|appliedAt|sourceName|receiptNameHistory|productNames/,
   );
-  console.log("Peer sees the corrected 240-yen purchase once and no local dictionary data");
+  const offer = {
+    ...blank,
+    shop: "青空店",
+    name: "NorthMilk",
+    size: 1,
+    unit: "個",
+    yen: 190,
+    verified: true,
+    weekday: "毎日",
+    start: "2026-11-20T00:00",
+    end: "2026-11-25T23:59",
+    tax: "税込",
+    member: "制限なし",
+    terms: "条件なし",
+  };
+  const at = "2026-11-22T10:00";
+  // Two actual references plus the receipt. An alias join would create a third reference.
+  const references = [180, 220].map((yen) => ({
+    id: crypto.randomUUID(),
+    version: 1,
+    value: {
+      kind: "purchase",
+      shop: "青空店",
+      date: "2026-11-10",
+      status: "confirmed",
+      lines: [{ name: "NorthMilk", size: 1, unit: "個", quantity: 1, yen }],
+    },
+  }));
+  for (const view of [rows, saved]) {
+    const result = evaluate(offer, [...view, ...references], at, at, 1, true, true);
+    assert.equal(result.frequency, 2);
+    assert.equal(result.difference, null);
+  }
+  console.log(
+    "Both clients see original identity, no dictionary fields, and no alias-created saving",
+  );
   const { device: memberId } = await member.call("/v1/me");
   await member.call(`/v1/devices/${memberId}`, "DELETE");
 } else if (process.argv[2] === "flyer") {

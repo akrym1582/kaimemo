@@ -29,6 +29,7 @@ import useSWR from "swr";
 import { manualOnly, mode, owner } from "./mode";
 import { Offers } from "./Offers";
 import type { Book } from "./outbox";
+import { displayedNames } from "./product-names";
 import { Receipt } from "./Receipt";
 import { receiptId, seedId } from "./samples";
 import { useShare } from "./share";
@@ -137,9 +138,19 @@ export function Ledger({
   const purchases = rows
     .filter((r) => r.value.kind === "purchase" && r.value.date.startsWith(month))
     .reverse();
-  const correctedReceipts = new Set(book?.receiptNameHistory?.map((r) => r.id));
-  const comparableRows = rows.filter((r) => !correctedReceipts.has(r.id));
-  const history = prices(rows);
+  const corrected = new Map(book?.receiptNameHistory?.map((e) => [e.id, e]));
+  const localLabels = new Map<string, string>(
+    rows.flatMap((row) => {
+      const labels = displayedNames(row, corrected.get(row.id));
+      return labels
+        ? [...labels].map(([index, m]) => [`${row.id}-${index}`, m.display] as const)
+        : [];
+    }),
+  );
+  const history = prices(rows).map((l) => {
+    const label = localLabels.get(l.lineId);
+    return label ? { ...l, name: label, key: productKey(label) } : l;
+  });
   async function leave() {
     if (lock.current) return;
     lock.current = true;
@@ -539,7 +550,9 @@ export function Ledger({
                 top={() => scroll.current?.scrollTo({ y: 0 })}
                 persist={(edit) => worker.submit(false, undefined, undefined, edit)}
                 refresh={() => mutate()}
-                confirm={(id, value) => save(id, existing.version, value)}
+                confirm={(id, value, _job, review) =>
+                  save(id, existing.version, value, undefined, undefined, review)
+                }
               />
             ) : draft ? (
               <>
@@ -609,7 +622,7 @@ export function Ledger({
                     <Offers
                       flyerUntil={flyerUntil}
                       family={family ?? ""}
-                      rows={comparableRows}
+                      rows={rows}
                       doc={book.flyer}
                       source={book.source}
                       refresh={() => mutate()}
@@ -733,7 +746,7 @@ export function Ledger({
                               )}
                               {v.lines.map((l, i) => (
                                 <Text key={String(i)} style={{ color: ink }}>
-                                  {v.receipt?.lines[i]?.name ?? l.name} ×{l.quantity}　
+                                  {localLabels.get(`${id}-${i}`) ?? l.name} ×{l.quantity}　
                                   {money(l.yen)}
                                 </Text>
                               ))}
@@ -846,8 +859,8 @@ export function Ledger({
                             {mode === "demo" &&
                               note(l.id === seedId ? copy.sample : copy.practiceLabel)}
                             {note(`${l.date} ・ ${l.shop}　${money(l.yen)}`)}
-                            {correctedReceipts.has(l.id) &&
-                              note("補正した商品名 ・ 特売比較対象外")}
+                            {localLabels.has(l.lineId) &&
+                              note("端末の補正名 ・ 特売比較には印字名を使用")}
                             {note(
                               (l.unit === "個" ? "1" : "100") +
                                 l.unit +
