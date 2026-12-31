@@ -88,10 +88,27 @@ export async function saveRegistration(family: string, label: string) {
   }
 }
 
-import { snapshot, operation, scanSchema, flyerSchema } from "@kaimemo/contracts";
+import {
+  snapshot,
+  operation,
+  scanSchema,
+  flyerSchema,
+  productNames,
+  familyNames,
+  nameEdits,
+  pendingProductNames,
+  nameStatus,
+  receiptNameHistory,
+} from "@kaimemo/contracts";
 import { z } from "zod";
 import type { Book } from "./outbox";
 const schema = z.object({
+  productNames: productNames.optional(),
+  familyNames: familyNames.optional(),
+  nameEdits: nameEdits.optional(),
+  pendingProductNames: pendingProductNames.optional(),
+  nameStatus: z.union([nameStatus, z.literal("offline")]).optional(),
+  receiptNameHistory: receiptNameHistory.optional(),
   scan: scanSchema.optional(),
   flyer: flyerSchema.optional(),
   awaiting: z.boolean().optional(),

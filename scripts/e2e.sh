@@ -78,7 +78,7 @@ run_flow() {
    comparison="対象日時外 ・ 割安判定なし"
    savings="$comparison"
  fi
- maestro test -e COMPARISON="$comparison" -e SAVINGS="$savings" --test-output-dir "$out" --format junit --output "$flow.xml" -e APP_ID="$app" -e BANNER="$banner" "$flows/$flow.yaml"
+ maestro test -e DRAFT_ID="${receipt_draft_id:-review-2}" -e COMPARISON="$comparison" -e SAVINGS="$savings" --test-output-dir "$out" --format junit --output "$flow.xml" -e APP_ID="$app" -e BANNER="$banner" "$flows/$flow.yaml"
  # Maestro versions may nest PNGs in a timestamped folder.
  find "$out" -mindepth 2 -name '*.png' -exec cp -n {} "$out/" \;
 }
@@ -394,6 +394,29 @@ if [[ $mode == e2e ]]; then
  grep -Eo 'POST /v1/families/[0-9a-f-]+/luna [0-9]{3}' "$state/worker.log" | awk '{print "luna", $3}' > regions-status.txt
  # Seven earlier successes + one detection + three separate, approved extractions.
  test "$(grep -cx 'luna 200' regions-status.txt)" = 11
+ adb shell pkill -INT screenrecord || true
+ sleep 2
+ adb shell screenrecord --size 540x1168 /sdcard/test.mp4 &
+ run_flow names-train
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/product-name-peer.mjs" learn > name-peer.txt
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" product-name >> ledger.txt
+ for phase in other repeat; do
+   adb push "$project/fixtures/names/Name-$phase.png" "/sdcard/Download/Name-$phase.png"
+   adb shell touch "/sdcard/Download/Name-$phase.png"
+   adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Download/Name-$phase.png"
+   receipt_draft_id=review-2
+   if [[ $phase == repeat ]]; then receipt_draft_id=review-3; fi
+   run_flow "names-$phase"
+ done
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/ledger-peer.mjs" applied-name >> ledger.txt
+ adb reverse --remove tcp:8787
+ run_flow names-forget-offline
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/product-name-peer.mjs" offline >> name-peer.txt
+ adb reverse tcp:8787 tcp:8787
+ run_flow names-forget-online
+ NODE_EXTRA_CA_CERTS="$project/.tls/ca.crt" node "$project/scripts/product-name-peer.mjs" deleted >> name-peer.txt
+ for name in opt-in saved other-shop suggestion applied applied-saved removed-offline removed; do test -s "names-$name.png"; done
+ test "$(grep -cE "POST /v1/families/[0-9a-f-]+/luna 200 " "$state/worker.log")" = 13
  # The emulator was booted with adb root. Inspect only the synthetic DB header.
  adb exec-out "head -c 16 /data/data/$app/files/SQLite/*.db" | node -e '
  const bytes=require("node:fs").readFileSync(0)

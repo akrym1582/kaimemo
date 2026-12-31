@@ -90,6 +90,32 @@ export const candidate = z.strictObject({
 export type Candidate = z.infer<typeof candidate>;
 export type ReceiptLine = z.infer<typeof receiptLine>;
 
+// Only encrypted local drafts carry these fields. Provider and Worker contracts stay unchanged.
+export const receiptReviewLine = receiptLine.extend({
+  sourceName: name.optional(),
+  rememberAt: name.optional(),
+  rememberGeneration: z.int().nonnegative().optional(),
+  appliedAt: name.optional(),
+  displayOnly: z.literal(true).optional(),
+});
+export const receiptReview = candidate.extend({ lines: z.array(receiptReviewLine).max(50) });
+export type ReceiptReview = z.infer<typeof receiptReview>;
+export type ReceiptReviewLine = z.infer<typeof receiptReviewLine>;
+export * from "./product-names.ts";
+
+export const receiptNameHistory = z
+  .array(
+    z.strictObject({
+      id: z.uuid(),
+      version: z.int().positive(),
+      lines: z
+        .array(z.strictObject({ index: z.int().min(0).max(49), source: name, display: name }))
+        .min(1)
+        .max(50),
+    }),
+  )
+  .max(1000);
+export type ReceiptNameHistory = z.infer<typeof receiptNameHistory>[number];
 export const scanSchema = z.strictObject({
   part: z.boolean().optional(),
   split: z.enum(["pending", "attempted"]).optional(),
@@ -102,7 +128,7 @@ export const scanSchema = z.strictObject({
   image: z.string().max(600000),
   expires: z.int(),
   initial: candidate.optional(),
-  review: candidate.optional(),
+  review: receiptReview.optional(),
 });
 export type Scan = z.infer<typeof scanSchema>;
 

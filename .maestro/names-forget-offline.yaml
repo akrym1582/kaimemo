@@ -1,0 +1,21 @@
+appId: jp.kaimemo.e2e
+---
+- tapOn: 画像・取込
+- scrollUntilVisible:
+    element: 覚えた商品名
+    centerElement: true
+- tapOn: 覚えた商品名
+- assertVisible: PeerMilk
+- scrollUntilVisible:
+    element: この補正を解除
+    centerElement: true
+- tapOn: この補正を解除
+- extendedWaitUntil:
+    visible: 解除
+    timeout: 10000
+- tapOn: 解除
+- extendedWaitUntil:
+    visible: "辞書の未送信変更 ・ 1件"
+    timeout: 12000
+- assertVisible: 一致する補正名はありません
+- takeScreenshot: names-removed-offline

@@ -1,7 +1,8 @@
 import { trialOpen } from "./owner-trial";
 import { calculate } from "@kaimemo/domain";
 
-import { operation } from "@kaimemo/contracts";
+import { nameEdits, operation } from "@kaimemo/contracts";
+import { bodyLimit } from "hono/body-limit";
 import { Hono } from "hono";
 import { z } from "zod";
 import { HTTPException } from "hono/http-exception";
@@ -190,6 +191,7 @@ routes.use("/v1/families/:id/*", async (c, next) => {
         c.req.method === "POST" &&
         (c.req.path.endsWith("/leave") ||
           c.req.path.endsWith("/operations") ||
+          /^\/v1\/families\/[^/]+\/product-names$/.test(c.req.path) ||
           /^\/v1\/families\/[^/]+\/luna$/.test(c.req.path) ||
           /^\/v1\/families\/[^/]+\/receipts(?:\/[^/]+\/cancel)?$/.test(c.req.path))
       ))
@@ -251,6 +253,14 @@ routes.delete("/v1/families/:id/remove", async (c) => {
 routes.get("/v1/families/:id/changes", async (c) =>
   c.json(await c.env.FAMILY_DB.getByName(c.req.param("id")).entries()),
 );
+routes.get("/v1/families/:id/product-names", async (c) =>
+  c.json(await c.env.FAMILY_DB.getByName(c.req.param("id")).productDictionary()),
+);
+routes.post("/v1/families/:id/product-names", bodyLimit({ maxSize: 60000 }), async (c) => {
+  if (c.req.header("Content-Encoding")) throw new HTTPException(415);
+  const change = nameEdits.parse(await c.req.json());
+  return c.json(await c.env.FAMILY_DB.getByName(c.req.param("id")).editProductDictionary(change));
+});
 routes.post("/v1/families/:id/operations", async (c) => {
   const change = operation.parse(await c.req.json());
   const v = change.value;

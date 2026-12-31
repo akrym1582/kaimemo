@@ -1,0 +1,40 @@
+appId: jp.kaimemo.e2e
+---
+- launchApp
+- tapOn: 家族を選ぶ・再接続
+- tapOn: わが家を開く
+- tapOn: 家族の家計簿を開く
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 25000
+- tapOn: 画像・取込
+- scrollUntilVisible:
+    element: 画像を追加
+    centerElement: true
+- tapOn: 画像を追加
+- extendedWaitUntil:
+    visible: ".*Name.*"
+    timeout: 20000
+- tapOn:
+    point: "15%,33%"
+- scrollUntilVisible:
+    element:
+      id: ${DRAFT_ID}
+    centerElement: true
+- tapOn:
+    id: ${DRAFT_ID}
+- scrollUntilVisible:
+    element: AIで候補を作成
+    centerElement: true
+- tapOn: AIで候補を作成
+- scrollUntilVisible:
+    element: この内容で解析
+    centerElement: true
+- tapOn: この内容で解析
+- extendedWaitUntil:
+    visible: "未確定 ・ 信頼度.*"
+    timeout: 40000
+- scrollUntilVisible:
+    element:
+      id: name0
+    centerElement: true

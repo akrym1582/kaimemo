@@ -1,0 +1,50 @@
+appId: jp.kaimemo.e2e
+---
+- runFlow: common/import-name.yaml
+- assertVisible: 牛乳
+- scrollUntilVisible:
+    element:
+      id: suggest-name-0
+    centerElement: true
+- takeScreenshot: names-suggestion
+- tapOn:
+    id: suggest-name-0
+- extendedWaitUntil:
+    visible: 補正名を使う
+    timeout: 10000
+- tapOn: 補正名を使う
+- scrollUntilVisible:
+    element: 補正名を適用済み
+    centerElement: true
+- assertVisible: 元の表記 ・ 牛乳
+- takeScreenshot: names-applied
+- tapOn:
+    id: undo-name-0
+- scrollUntilVisible:
+    element:
+      id: suggest-name-0
+    centerElement: true
+- tapOn:
+    id: suggest-name-0
+- extendedWaitUntil:
+    visible: 補正名を使う
+    timeout: 10000
+- tapOn: 補正名を使う
+- scrollUntilVisible:
+    element: 確認済みにする
+    centerElement: true
+- tapOn: 確認済みにする
+- scrollUntilVisible:
+    direction: UP
+    element: 確認済みの1件を登録
+- tapOn: 確認済みの1件を登録
+- extendedWaitUntil:
+    visible: 確定する
+    timeout: 10000
+- tapOn: 確定する
+- extendedWaitUntil:
+    visible: 同期済み
+    timeout: 25000
+- scrollUntilVisible:
+    element: ".*PeerMilk ×1.*320 円"
+- takeScreenshot: names-applied-saved

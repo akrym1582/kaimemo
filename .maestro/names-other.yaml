@@ -1,0 +1,8 @@
+appId: jp.kaimemo.e2e
+---
+- runFlow: common/import-name.yaml
+- assertVisible: 牛乳
+- assertNotVisible: "補正候補.*"
+- assertNotVisible: 補正名を適用済み
+- takeScreenshot: names-other-shop
+- stopApp

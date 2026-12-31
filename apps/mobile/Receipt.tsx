@@ -10,6 +10,12 @@ import {
   candidate,
   type Candidate,
   type ReceiptLine,
+  type ReceiptReview,
+  type ReceiptReviewLine,
+  type ProductName,
+  type NameResult,
+  type ReceiptNameHistory,
+  receiptReview,
   type Scan,
   type Row,
 } from "@kaimemo/contracts";
@@ -31,6 +37,16 @@ import {
 import { Camera, Image as Gallery, PenLine } from "lucide-react-native";
 import { api, Denied, Reauthenticate, Conflict } from "./session";
 import { limit, verified, type BatchEdit, type Draft } from "./batch";
+import {
+  changePrintShop,
+  findProductName,
+  printedKey,
+  printId,
+  samePrint,
+  reviewWithSources,
+  receiptWireLines,
+  displayedNames,
+} from "./product-names";
 import type { EditScan } from "./scans";
 
 type Pixels = { image: string; raw: string };
@@ -44,6 +60,11 @@ const device = requireNativeModule<{
 }>("KaimemoDevice");
 type Props = {
   existing?: Row;
+  productNames?: ProductName[];
+  nameGeneration?: number;
+  namesPending?: number;
+  namesStatus?: NameResult["status"] | "offline";
+  previousNames?: ReceiptNameHistory;
   family: string | null;
   splitUntil?: number;
   capacity?: number;
@@ -52,11 +73,11 @@ type Props = {
   scan?: Scan;
   batch?: Draft[];
   registered?: (date: string) => void;
-  checking?: (review: Candidate) => Promise<void>;
+  checking?: (review: ReceiptReview) => Promise<void>;
   back?: () => void;
   manual: () => void;
   persist: (edit: EditScan) => Promise<void>;
-  confirm: (id: string, value: unknown, job: string) => void;
+  confirm: (id: string, value: unknown, job: string, review?: ReceiptReview) => void;
   refresh: () => void;
   top: () => void;
   cameraStart: boolean;
@@ -109,7 +130,8 @@ export function Receipt(props: Props) {
         close();
       }}
       persist={async (e) => {
-        if (e.type === "discard") {
+        if (e.type === "forgetProductName") await props.persist(e);
+        else if (e.type === "discard") {
           await update({ type: "cancelDraft", job: e.job });
           close();
         } else if (e.type === "result" || e.type === "edit")
@@ -123,6 +145,11 @@ export function Receipt(props: Props) {
 }
 function Reader({
   family,
+  productNames = [],
+  nameGeneration,
+  namesPending,
+  namesStatus,
+  previousNames,
   splitUntil,
   capacity = limit,
   analysisUntil,
@@ -179,6 +206,9 @@ function Reader({
   const { width } = useWindowDimensions();
   const [vision, choose] = useState(() => !demo && vault.getItem(setting) === "image");
   const [settings, configure] = useState(false);
+  const [dictionary, manageNames] = useState(false);
+  const [printedLine, editPrintedLine] = useState<number>();
+  const [nameSearch, searchNames] = useState("");
   const [sending, consent] = useState<Scan[]>();
   function blanks(v?: Candidate): Record<string, string> {
     return Object.fromEntries((v?.missing ?? []).map((id) => [id, ""]));
@@ -195,9 +225,20 @@ function Reader({
   const [zoom, expand] = useState(false);
   const saved =
     existing?.value.kind === "purchase" && existing.value.receipt ? existing.value : undefined;
-  const [edit, set] = useState<Candidate | undefined>(() =>
+  const [edit, set] = useState<ReceiptReview | undefined>(() =>
     saved?.receipt
-      ? { ...saved.receipt, shop: saved.shop, date: saved.date, confidence: "要確認" }
+      ? {
+          ...saved.receipt,
+          shop: saved.shop,
+          date: saved.date,
+          confidence: "要確認",
+          lines: saved.receipt.lines.map((line, index) => {
+            const local = existing && displayedNames(existing, previousNames)?.get(index);
+            return local
+              ? { ...line, name: local.display, sourceName: local.source, displayOnly: true }
+              : line;
+          }),
+        }
       : scan?.review
         ? { ...scan.review, missing: undefined }
         : undefined,
@@ -327,7 +368,7 @@ function Reader({
     }
     await persist({ type: "result", job: s.job, review });
     typing(blanks(review));
-    set({ ...review, missing: undefined });
+    set({ ...reviewWithSources(review), missing: undefined });
   }
   function button(label: string, fn: () => void, primary = false, id = label) {
     return (
@@ -426,13 +467,13 @@ function Reader({
   const summary =
     !bad && edit && !edit.lines.some((l) => l.name === "要入力") ? calculate(edit.lines) : null;
   const masked = scan ? redact(scan.corrected ?? scan.raw) : [];
-  function finish(s: Scan | undefined, v: Candidate) {
+  function finish(s: Scan | undefined, v: ReceiptReview) {
     if (locked.current) return;
     const computed = calculate(v.lines);
     if (
       !computed ||
       computed.total !== v.total ||
-      !candidate.safeParse(v).success ||
+      !receiptReview.safeParse(v).success ||
       !/^([01]\d|2[0-3]):[0-5]\d$/.test(v.time)
     ) {
       Alert.alert("要確認", "日時、店名、明細、値引き、税区分と合計を確認してください。");
@@ -446,6 +487,7 @@ function Reader({
         productKey(r.value.shop) === productKey(v.shop) &&
         amount(r.value) === v.total,
     );
+    const wire = receiptWireLines(v.lines, computed.values);
     Alert.alert(
       duplicate
         ? "同じ購入の可能性があります"
@@ -467,19 +509,79 @@ function Reader({
                 shop: v.shop,
                 date: v.date,
                 status: "confirmed",
-                receipt: { time: v.time, total: v.total, lines: v.lines },
-                lines: v.lines.map(({ name, size, unit, quantity }, i) => ({
-                  name,
-                  size,
-                  unit,
-                  quantity,
-                  yen: computed.values[i],
-                })),
+                receipt: { time: v.time, total: v.total, lines: wire.details },
+                lines: wire.lines,
               },
               s?.job ?? "",
+              v,
             ),
         },
       ],
+    );
+  }
+  const namesAvailable = !demo && !existing;
+  const canRemember = namesAvailable && (!family || nameGeneration !== undefined);
+  function deleteName(item: ProductName) {
+    Alert.alert(
+      "補正名を解除しますか？",
+      `${item.shop} ／ ${item.source}。確定済みの明細はそのまま残ります。`,
+      [
+        { text: "戻る" },
+        {
+          text: "解除",
+          onPress: () =>
+            guard("解除中…", async () => {
+              await persist({ type: "forgetProductName", row: item, generation: nameGeneration });
+              if (family) refresh();
+            }),
+        },
+      ],
+    );
+  }
+  if (dictionary) {
+    const matches = productNames.filter((n) =>
+      printedKey(`${n.shop} ${n.source} ${n.display ?? ""}`).includes(printedKey(nameSearch)),
+    );
+    return (
+      <>
+        {note("覚えた商品名", true)}
+        {note(
+          family
+            ? "この家族の端末で共有します。間違った補正は解除して、次のレシートで覚え直せます。"
+            : "この端末で使います。間違った補正は解除して、次のレシートで覚え直せます。",
+        )}
+        {family &&
+          nameGeneration === undefined &&
+          notice("家族の辞書に接続できていません。同期してから使えます。")}
+        {!!namesPending && note(`辞書の未送信変更 ・ ${namesPending}件`)}
+        {namesStatus === "offline" && notice("辞書の同期に失敗しました。次の接続でやり直せます。")}
+        {namesStatus === "stale" &&
+          notice("別の端末で補正が解除されました。辞書を確認してから変更し直してください。")}
+        {namesStatus === "full" &&
+          notice("辞書または未送信変更が上限です。同期または不要な補正の解除をしてください。")}
+        {family && button("辞書を同期する", refresh)}
+        {input("店舗名・商品名で検索", nameSearch, searchNames, "product-name-search")}
+        {error && notice(error)}
+        {button("取込に戻る", () => manageNames(false))}
+        {!matches.length && note("一致する補正名はありません")}
+        {matches.length > 30 && note("先頭30件を表示しています。検索で絞り込めます。")}
+        {matches.slice(0, 30).map((n) => (
+          <View key={printId(n.shop, n.source)} style={card}>
+            {note(n.shop + " ／ " + n.source)}
+            {note(n.display ?? "候補が衝突したため補完停止中")}
+            {button("この補正を解除", () => deleteName(n))}
+          </View>
+        ))}
+      </>
+    );
+  }
+  function namesButton() {
+    return (
+      namesAvailable &&
+      button("覚えた商品名", () => {
+        manageNames(true);
+        top();
+      })
     );
   }
   function preferences() {
@@ -757,6 +859,7 @@ function Reader({
             )}
           </View>
         ))}
+        {namesButton()}
         {batch.length < limit && preferences()}
         {batch.length < limit && button("画像を追加", gallery)}
         {batch.length < limit &&
@@ -896,6 +999,7 @@ function Reader({
           {button("手入力で登録", manual)}
           {owner && note(local ? explanation : "AI 試用 ・ 最長7日。送信前に確認できます。")}
           {!camera && preferences()}
+          {!camera && namesButton()}
           {note(
             local
               ? "最大10枚 ・ 長押しで複数選択。内容を確認してから登録してください。"
@@ -1079,7 +1183,7 @@ function Reader({
             edit && (
               <>
                 <View style={card}>
-                  {input("店名", edit.shop, (shop) => set({ ...edit, shop }), "shop-ai")}
+                  {input("店名", edit.shop, (shop) => set(changePrintShop(edit, shop)), "shop-ai")}
                   <View style={row}>
                     {input("購入日", edit.date, (date) => set({ ...edit, date }), "date-ai")}
                     {input("時刻（HH:MM）", edit.time, (time) => set({ ...edit, time }), "time-ai")}
@@ -1092,16 +1196,157 @@ function Reader({
                     true,
                   )}
                 </View>
+                {previousNames &&
+                  note(
+                    previousNames.lines
+                      .map(({ source, display }) => `登録時の表記 ・ ${source} → ${display}`)
+                      .join("\n"),
+                  )}
                 {edit.lines.map((l, i) => {
-                  const patch = (p: Partial<ReceiptLine>) =>
+                  const patch = (p: Partial<ReceiptReviewLine>) =>
                     set({
                       ...edit,
                       lines: edit.lines.map((x, j) => (j === i ? { ...l, ...p } : x)),
                     });
+                  const sourceName = l.sourceName ?? l.name;
+                  const oneSource =
+                    edit.lines.filter((x) => samePrint(x.sourceName ?? x.name, sourceName))
+                      .length === 1;
+                  const rule =
+                    canRemember &&
+                    scan &&
+                    oneSource &&
+                    l.sourceName &&
+                    findProductName(productNames, {
+                      shop: edit.shop,
+                      source: sourceName,
+                      size: l.size,
+                      unit: l.unit,
+                    });
+                  const applyName = (display: string) =>
+                    Alert.alert(
+                      "同じ店舗の商品ですか？",
+                      `${edit.shop} ／ ${sourceName} → ${display}。支店とレシート表記を照合してください。`,
+                      [
+                        { text: "戻る" },
+                        {
+                          text: "補正名を使う",
+                          onPress: () =>
+                            patch({
+                              name: display,
+                              sourceName,
+                              appliedAt: edit.shop,
+                              displayOnly: true,
+                              rememberAt: undefined,
+                            }),
+                        },
+                      ],
+                    );
+                  const rememberName = () =>
+                    Alert.alert(
+                      "この店舗の補正名を覚えますか？",
+                      `${edit.shop} ／ ${sourceName} → ${l.name}。印字の表記と支店を確認してください。この購入を確定すると${family ? "家族の辞書に同期します。" : "端末に記憶します。"}`,
+                      [
+                        { text: "戻る" },
+                        {
+                          text: "確定時に覚える",
+                          onPress: () =>
+                            patch({
+                              sourceName,
+                              rememberAt: edit.shop,
+                              rememberGeneration: nameGeneration,
+                              appliedAt: undefined,
+                            }),
+                        },
+                      ],
+                    );
                   return (
                     <View key={String(i)} style={card}>
                       {note(`明細 ${i + 1} ・ 税込 ${summary?.values[i] ?? "—"}円`, true)}
-                      {input("商品名", l.name, (name) => patch({ name }), `name${i}`)}
+                      {input(
+                        "商品名",
+                        l.name,
+                        (name) =>
+                          patch({
+                            name,
+                            sourceName: l.sourceName,
+                            rememberAt: undefined,
+                            appliedAt: undefined,
+                          }),
+                        `name${i}`,
+                      )}
+                      {l.sourceName &&
+                        !samePrint(l.name, l.sourceName) &&
+                        note("元の表記 ・ " + l.sourceName)}
+                      {namesAvailable &&
+                        scan &&
+                        l.sourceName &&
+                        !l.appliedAt &&
+                        !samePrint(l.name, sourceName) &&
+                        (printedLine === i
+                          ? input(
+                              "印字された商品名",
+                              sourceName,
+                              (sourceName) => patch({ sourceName, rememberAt: undefined }),
+                              `printed-name-${i}`,
+                            )
+                          : button(
+                              "印字の表記を直す",
+                              () => editPrintedLine(i),
+                              false,
+                              `edit-printed-${i}`,
+                            ))}
+                      {l.appliedAt && note("補正名を適用済み")}
+                      {(l.appliedAt || l.displayOnly) &&
+                        button(
+                          "元の表記に戻す",
+                          () =>
+                            patch({
+                              name: sourceName,
+                              displayOnly: undefined,
+                              appliedAt: undefined,
+                              rememberAt: undefined,
+                            }),
+                          false,
+                          `undo-name-${i}`,
+                        )}
+                      {!l.appliedAt &&
+                        rule &&
+                        rule.display &&
+                        samePrint(l.name, sourceName) &&
+                        button(
+                          "補正候補 ・ " + rule.display,
+                          () => applyName(rule.display!),
+                          false,
+                          `suggest-name-${i}`,
+                        )}
+                      {rule &&
+                        !rule.display &&
+                        note("表記が同じでも別商品の可能性があります。補完を停止しました。")}
+                      {canRemember &&
+                        scan &&
+                        !l.appliedAt &&
+                        l.sourceName &&
+                        !samePrint(l.name, sourceName) &&
+                        sourceName !== "要入力" &&
+                        sourceName.trim() &&
+                        edit.shop.trim() &&
+                        l.name.trim() &&
+                        (l.rememberAt
+                          ? button(
+                              "購入の確定時に記憶（取り消す）",
+                              () => patch({ rememberAt: undefined }),
+                              false,
+                              `forget-pending-${i}`,
+                            )
+                          : button(
+                              "この店の商品名を覚える",
+                              rememberName,
+                              false,
+                              `remember-name-${i}`,
+                            ))}
+                      {rule &&
+                        button("この補正を解除", () => deleteName(rule), false, `delete-name-${i}`)}
                       <View style={row}>
                         {input(
                           "数量",
@@ -1113,7 +1358,14 @@ function Reader({
                         {input(
                           "1点の容量",
                           l.size,
-                          (s) => patch({ size: Number(s) }),
+                          (s) =>
+                            patch({
+                              size: Number(s),
+                              rememberAt: undefined,
+                              ...(l.appliedAt
+                                ? { name: sourceName, appliedAt: undefined, displayOnly: undefined }
+                                : {}),
+                            }),
                           `sz${i}`,
                           true,
                         )}
@@ -1122,7 +1374,18 @@ function Reader({
                         {(["個", "g", "ml"] as const).map((unit) =>
                           button(
                             (l.unit === unit ? "✓ " : "") + unit,
-                            () => patch({ unit }),
+                            () =>
+                              patch({
+                                unit,
+                                rememberAt: undefined,
+                                ...(l.appliedAt
+                                  ? {
+                                      name: sourceName,
+                                      appliedAt: undefined,
+                                      displayOnly: undefined,
+                                    }
+                                  : {}),
+                              }),
                             l.unit === unit,
                             unit + i,
                           ),
@@ -1165,6 +1428,7 @@ function Reader({
                             return;
                           }
                           typing({});
+                          editPrintedLine(undefined);
                           set({ ...edit, lines: edit.lines.filter((_, n) => n !== i) });
                         },
                         false,

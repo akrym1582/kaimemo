@@ -41,7 +41,7 @@ jobs:
           node scripts/test-embed.mjs owner
   android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 95
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v6
         with:
